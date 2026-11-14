@@ -149,9 +149,6 @@ const installationFixture = () => {
 		revertToFactory: async (id) => {
 			calls.push(["revert", id]);
 		},
-		reauthorize: async (id) => {
-			calls.push(["reauthorize", id]);
-		},
 	};
 	return {
 		ports,
@@ -322,12 +319,10 @@ describe("PluginInstallationService", () => {
 		await service.setEnabled("theme", "same", true);
 		await service.uninstall("function", "same");
 		await service.revertToFactory("same");
-		await service.reauthorize("same");
 		expect(calls).toEqual([
 			["enable", "theme", "same", true],
 			["uninstall", "function", "same"],
 			["revert", "same"],
-			["reauthorize", "same"],
 		]);
 	});
 });

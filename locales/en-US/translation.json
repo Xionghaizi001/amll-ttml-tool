@@ -559,7 +559,7 @@
 		"importZip": "Import plugin package (ZIP)",
 		"zipOnly": "Choose a ZIP plugin package",
 		"uninstall": "Uninstall",
-		"reauthorize": "Authorize again",
+		"networkDomains": "Requested domains: {domains}",
 		"enable": "Enable",
 		"status": {
 			"active": "Active",

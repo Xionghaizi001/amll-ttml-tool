@@ -64,8 +64,8 @@
     {
       "id": "builtin.lrclib",
       "version": "1.0.0",
-      "sha256": "ea6beef7302ff408f8958570d744baa40010efe502b900cf6a07c3b8f21902fc",
-      "source": "vendor/plugin-store/ea6beef7302ff408f8958570d744baa40010efe502b900cf6a07c3b8f21902fc.zip"
+      "sha256": "56e83ad062d432dcc1f794b0cce0377df12cb8c6a9ecd026969e194474f2c275",
+      "source": "vendor/plugin-store/56e83ad062d432dcc1f794b0cce0377df12cb8c6a9ecd026969e194474f2c275.zip"
     }
   ]
 }

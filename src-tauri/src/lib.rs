@@ -1,3 +1,50 @@
+#[derive(serde::Deserialize)]
+struct HttpRequestData {
+    url: String,
+    method: Option<String>,
+    headers: Option<std::collections::HashMap<String, String>>,
+    body: Option<String>,
+    timeout_ms: Option<u64>,
+}
+
+#[derive(serde::Serialize)]
+struct HttpResponseData {
+    ok: bool,
+    status: u16,
+    status_text: String,
+    headers: std::collections::HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+#[tauri::command]
+async fn http_request(request: HttpRequestData) -> Result<HttpResponseData, String> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "http client unavailable".to_owned())?;
+    let method = request.method.as_deref().unwrap_or("GET").parse::<reqwest::Method>()
+        .map_err(|_| "invalid method".to_owned())?;
+    let mut builder = client.request(method, &request.url);
+    if let Some(headers) = request.headers {
+        let headers = headers.into_iter().map(|(name, value)| {
+            Ok((reqwest::header::HeaderName::try_from(name).map_err(|_| "invalid headers".to_owned())?,
+                reqwest::header::HeaderValue::try_from(value).map_err(|_| "invalid headers".to_owned())?))
+        }).collect::<Result<reqwest::header::HeaderMap, String>>()?;
+        builder = builder.headers(headers);
+    }
+    if let Some(body) = request.body { builder = builder.body(body); }
+    if let Some(timeout_ms) = request.timeout_ms {
+        builder = builder.timeout(std::time::Duration::from_millis(timeout_ms));
+    }
+    let response = builder.send().await.map_err(|_| "network unavailable".to_owned())?;
+    let status = response.status();
+    let headers = response.headers().iter().filter_map(|(name, value)|
+        Some((name.to_string(), value.to_str().ok()?.to_owned()))).collect();
+    let body = response.bytes().await.map_err(|_| "network unavailable".to_owned())?.to_vec();
+    Ok(HttpResponseData { ok: status.is_success(), status: status.as_u16(),
+        status_text: status.canonical_reason().unwrap_or("").to_owned(), headers, body })
+}
+
 #[derive(serde::Serialize)]
 struct OpenFileData {
     pub filename: String,
@@ -69,7 +116,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_open_file_data,])
+        .invoke_handler(tauri::generate_handler![get_open_file_data, http_request])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

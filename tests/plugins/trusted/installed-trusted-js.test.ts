@@ -42,6 +42,23 @@ it("preserves override resources across restore and binds the digest to their co
 	expect(tampered.list()).toHaveLength(0);
 });
 
+it.each([undefined, [], ["api.example.com", "cdn.example.com"]].map((networkDomains) => [networkDomains]))(
+	"passes declared network domains %j from the package to the consent prompt",
+	async (networkDomains) => {
+		const f = fixture();
+		const base = pkg();
+		await expect(f.installed.install({
+			...base,
+			manifest: {
+				...base.manifest,
+				capabilities: networkDomains?.length ? ["network.http", "storage.kv"] : [],
+				...(networkDomains === undefined ? {} : { networkDomains }),
+			},
+		})).resolves.toMatchObject({ ok: true });
+		expect(f.consent).toHaveBeenCalledWith(expect.objectContaining({ networkDomains }));
+	},
+);
+
 it("hands the merged string table to the runtime entry", async () => {
 	const f = fixture();
 	const base = pkg();

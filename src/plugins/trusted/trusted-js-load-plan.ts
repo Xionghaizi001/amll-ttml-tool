@@ -54,6 +54,7 @@ const toPluginEntry = (
 	description: entry.description,
 	author: entry.author,
 	homepage: entry.homepage,
+	networkDomains: entry.networkDomains,
 	apiVersion: entry.apiVersion,
 	entry: entry.entry,
 	firstParty: entry.firstParty,

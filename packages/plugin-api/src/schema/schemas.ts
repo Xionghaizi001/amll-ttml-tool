@@ -363,6 +363,11 @@ export const PLUGIN_MANIFEST_SCHEMA = {
 						],
 					},
 				},
+				networkDomains: {
+					type: "array",
+					maxItems: 32,
+					items: { type: "string", pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$" },
+				},
 				contributes: {
 					type: "object",
 					properties: {
@@ -932,6 +937,11 @@ export const REMOTE_PLUGIN_CATALOG_SCHEMA = {
 					homepage: baseManifestProperties.homepage,
 					channel: { enum: ["trusted-js", "theme"] },
 					apiVersion: { type: "integer", minimum: 0 },
+					networkDomains: {
+						type: "array",
+						maxItems: 32,
+						items: { type: "string", pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$" },
+					},
 					// Relative path only: no scheme, no leading slash, no empty or
 					// backslash segments. Dot-segment rejection happens in the parser.
 					entry: {

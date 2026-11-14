@@ -13,6 +13,7 @@ import { globalStore } from "$/states/store";
 import { editorDocumentAdapter } from "./editor-document";
 import { PluginDocumentGateway } from "./plugin-document";
 import { createPluginNetworkPort } from "./plugin-network";
+import { tauriFetch } from "$/platform/network/TauriHttpTransport";
 
 /** Shared document, selection, project, network and KV ports for trusted-js plugins. */
 
@@ -89,6 +90,9 @@ export * from "$/modules/audio/adapters/plugin-audio";
  * switch and one "no credentials" transport for all plugins.
  */
 export const pluginNetworkPort = createPluginNetworkPort({
+	fetch: (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+		? tauriFetch
+		: globalThis.fetch,
 	isOffline: () => globalStore.get(pluginNetworkOfflineAtom),
 	log: (pluginId, message) =>
 		console.warn(`[plugins] network ${pluginId}: ${message}`),

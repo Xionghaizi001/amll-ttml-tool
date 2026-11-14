@@ -42,17 +42,12 @@ export const TrustedJsConsentDialog = () => {
 				<AlertDialog.Description size="2">
 					{t(
 						"plugins.trustedConsent.description",
-						"该插件不在沙箱中运行。它可以通过宿主提供的能力读取和修改你的数据，并以当前登录身份调用在线服务。宿主 API 不提供凭据原文，但同一运行环境中的代码不能保证隔离所有浏览器可见的登录状态。",
+						"第三方插件有可能危害你的设备和数据安全，确认安装吗？",
 					)}
 					{request.tier === "desktop" &&
 						` ${t(
 							"plugins.trustedConsent.desktopWarning",
-							"在桌面应用中，它还可能危害你的系统——请像“安装一个软件”一样对待它。",
-						)}`}
-					{request.tier === "browser" &&
-						` ${t(
-							"plugins.trustedConsent.browserNote",
-							"它无法访问你的电脑（浏览器保护的是你的系统，不是你的账号）。",
+							"在桌面应用中，它还可能危害你的系统。请像“安装一个软件”一样对待它。",
 						)}`}
 				</AlertDialog.Description>
 				<Flex direction="column" gap="2" my="3">
@@ -64,6 +59,13 @@ export const TrustedJsConsentDialog = () => {
 						{request.pluginId}
 					</Text>
 					{request.description && <Text size="2">{request.description}</Text>}
+					{request.networkDomains && request.networkDomains.length > 0 && (
+						<Text size="2">
+							{t("pluginStore.networkDomains", "请求访问域名：{domains}", {
+								domains: request.networkDomains.join("、"),
+							})}
+						</Text>
+					)}
 					<Flex direction="column" gap="1" mt="1">
 						<Text size="2" weight="bold">
 							{t("plugins.trustedConsent.source", "来源")}

@@ -159,6 +159,11 @@ const CatalogEntryRow = ({
 			description={
 				<Flex direction="column" gap="1">
 					<span>{entry.description ?? entry.id}</span>
+					{entry.networkDomains && entry.networkDomains.length > 0 && (
+						<Text size="1" color="gray">
+							请求访问域名：{entry.networkDomains.join("、")}
+						</Text>
+					)}
 					{entry.author !== undefined && (
 						<Text size="1" color="gray">
 							{t("pluginStore.author", "作者")}: {entry.author}

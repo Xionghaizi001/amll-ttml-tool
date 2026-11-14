@@ -291,6 +291,10 @@ export function parseManifestSchema(
 				});
 			capabilitySet.add(capability);
 		});
+		if (manifest.capabilities.includes("network.http") && !manifest.capabilities.includes("storage.kv"))
+			issues.push({ path: "$/capabilities", message: "network.http requires storage.kv (plugin IndexedDB)" });
+		if (manifest.capabilities.includes("network.http") && (!manifest.networkDomains || manifest.networkDomains.length === 0))
+			issues.push({ path: "$/networkDomains", message: "network.http requires declared networkDomains" });
 		const prefix = `${manifest.id}.`;
 		manifest.contributes?.commands?.forEach((command, index) => {
 			if (!command.id.startsWith(prefix))

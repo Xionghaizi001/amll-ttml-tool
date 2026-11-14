@@ -84,7 +84,7 @@ export default definePlugin({
 
 ID 大小写敏感，命令、视图、模式、格式 ID 必须以自己的 `<pluginId>.` 开头。版本使用 semver。需要依赖、覆盖、图标等 `definePlugin` 元数据类型未包含的字段时使用完整 manifest。
 
-当前核心 capability 名称为 `lyrics.core`、`lyrics.ruby`、`lyrics.format`、`ui.notify`、`ui.form`、`storage.kv`、`network.http`；还允许符合规则的 `extensions.*` 名称。它们不意味着额外的 `host.extensions` 方法，也不是 trusted-js 的逐方法安全隔离机制。
+当前核心 capability 名称为 `lyrics.core`、`lyrics.ruby`、`lyrics.format`、`ui.notify`、`ui.form`、`storage.kv`、`network.http`；还允许符合规则的 `extensions.*` 名称。声明 `network.http` 的插件必须同时声明 `storage.kv`，以确保插件拥有自己的 IndexedDB 持久化空间并能缓存网络资源。它们不意味着额外的 `host.extensions` 方法，也不是 trusted-js 的逐方法安全隔离机制。
 
 **声明不等于运行时注册。** 当前 trusted-js 加载器直接调用 `activate()`；命令、菜单、标题栏按钮、格式和设置页应在其中调用对应注册方法。manifest 的 `contributes` 可描述贡献、提供字符串表和覆盖表面，但不能代替实际 handler/view/provider 注册。`activationEvents` 虽在协议中接受，当前加载链路不按它提供延迟激活；需要事件处理时显式订阅。
 
@@ -428,6 +428,10 @@ importer/exporter 至少提供一个，可异步。扩展名为不带点的小�
 值为 JsonValue，缺失时 get 返回 null；读取后验证业务结构。存储按插件 ID 隔离，写入/删除需要 await 并处理异常；禁用保留 KV，卸载删除 KV。没有跨插件读写或多键事务 API。
 
 ### `host.network`
+
+网络插件必须先声明 `storage.kv`。网络响应可能是文本或二进制资源；插件应在自己的 IndexedDB 空间中保存需要离线复用的资源，避免把网络结果只留在内存中。
+
+同时在 manifest 中填写 `networkDomains`，例如 `networkDomains: ["api.example.com"]`。宿主安装时会把这些域名与项目的 Web 代理配置（`VITE_NETWORK_PROXY_DOMAINS`，逗号分隔）比对；未覆盖的域名会提示“web端可能无法访问网络”，并建议用户使用桌面端。
 
 ```ts
 // isOffline()

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { negotiateCapabilities } from "@amll-ttml-tool/plugin-api/capabilities";
 import {
 	parseManifest,
+	getNetworkDomainWarning,
 	type FunctionPluginManifest,
 } from "@amll-ttml-tool/plugin-api/manifest";
 
@@ -91,6 +92,12 @@ describe("parseManifest", () => {
 	it("accepts a valid function manifest", () => {
 		const result = parseManifest(validFunctionManifest);
 		expect(result.ok).toBe(true);
+	});
+
+	it("requires IndexedDB-backed storage for network plugins", () => {
+		expect(parseManifest({ ...validFunctionManifest, capabilities: ["network.http"] }).ok).toBe(false);
+		expect(parseManifest({ ...validFunctionManifest, capabilities: ["network.http", "storage.kv"], networkDomains: ["example.com"] }).ok).toBe(true);
+		expect(getNetworkDomainWarning({ ...validFunctionManifest, capabilities: ["network.http", "storage.kv"], networkDomains: ["api.example.com"] }, ["example.com"])).toContain("web端可能无法访问网络");
 	});
 
 	it("accepts a valid theme manifest", () => {

@@ -243,7 +243,7 @@ Contribution 不是任意 UI 注入。trusted-js 通过 SDK 注册声明式 cont
 | `ui.notify` | 纯文本通知 | `ui.notify` |
 | `ui.form` | 声明式表单 | `ui.showForm` |
 | `storage.kv` | 插件命名空间 KV | `storage.kv` |
-| `network.http` | 无凭据匿名 HTTP | `network.request` |
+| `network.http` | 无凭据匿名 HTTP；必须同时声明 `storage.kv`，将网络资源放入插件自己的 IndexedDB 空间 | `network.request` |
 | `extensions.<reverse-domain>.<name>` | 定制扩展能力 | 由具体宿主约定 |
 
 能力匹配是精确匹配，不支持通配符。capability 是展示与文档声明；trusted-js 已被视为全权代码，其 SDK 能力面主要用于兼容与资源生命周期，不能阻止插件绕过 facade 使用 Web API。
@@ -515,7 +515,7 @@ trusted-js 的边界全部发生在代码执行之前：
 
 ### 11.9 网络与凭据边界
 
-公共传输实现为 `src/platform/network/NetworkService.ts`，插件适配器只做协议校验、文本解码与错误映射。宿主服务可使用原生 `RequestInit`（JSON、FormData、二进制请求体、明确指定的凭据/缓存/重定向策略），返回状态、headers 与 `Uint8Array`，保留 HTTP 非 2xx 状态供业务层解释。默认不携带凭据、不跟随重定向、不发送 referrer；默认不重试；宿主可为 GET 下载显式传入 `retries: 1–5`（额外尝试次数）。超时覆盖连接和完整响应读取，取消/超时不等待挂起的 transport 或流取消；响应按实际读取字节限额，可报告下载进度，Content-Length 只作提示。默认 30 秒、8 MiB；宿主下载可显式指定更大的有限预算，插件不能调整响应上限。
+公共传输实现为 `src/platform/network/NetworkService.ts`，插件适配器只做协议校验、文本解码与错误映射。网页端继续使用外链 `fetch`；Tauri 端经 `http_request` IPC command 使用 Rust HTTP 客户端下载资源，再由插件写入自己的 IndexedDB 空间。宿主服务可使用原生 `RequestInit`（JSON、FormData、二进制请求体、明确指定的凭据/缓存/重定向策略），返回状态、headers 与 `Uint8Array`，保留 HTTP 非 2xx 状态供业务层解释。默认不携带凭据、不跟随重定向、不发送 referrer；默认不重试；宿主可为 GET 下载显式传入 `retries: 1–5`（额外尝试次数）。超时覆盖连接和完整响应读取，取消/超时不等待挂起的 transport 或流取消；响应按实际读取字节限额，可报告下载进度，Content-Length 只作提示。默认 30 秒、8 MiB；宿主下载可显式指定更大的有限预算，插件不能调整响应上限。
 
 下载重试仅处理传输/读流中断，不重试 HTTP 错误状态、写请求、取消、超限或整体超时；每次重试前复查离线状态，按 250ms 起指数退避，全部尝试共用原请求期限。参数省略/0 保持单次请求，开启重试时拒绝非 GET、请求体及调用者自带 Range/If-Range。中断后仅在有强 ETag、已知长度和未压缩字节表示时使用 `Range` + `If-Range`；206 必须匹配版本、偏移和总长度，返回 200 则清空旧字节从头下载，错误分段拒绝拼接。缺少可靠元数据时从头重试，进度可重置为 0。跨域服务需允许 Range/If-Range 请求头并暴露 ETag、Content-Range、Content-Length、Content-Encoding；无法保证所有服务器支持续传。断点只在本次调用内存中保留，不支持跨重启恢复。插件 SDK 没有新增此参数，匿名端口仍默认不重试。
 
@@ -675,7 +675,7 @@ slot：app-root、background-layer、title-bar、ribbon-bar、sidebar、lyric-ed
 
 ### 统一安装目录与管理入口
 
-`src/plugins/store/store-install.ts` 的 `PluginInstallation` 是宿主内部管理投影，分别保留 `kind`、`runtime`、版本、来源、可用 artifact 身份与启用状态。`PluginInstallationService` 聚合 factory、安装记录、运行中功能插件及主题目录，`store-host.ts` 负责单一订阅与启停、卸载、回退出厂、重新授权的接线；两套 runtime 继续各自负责生命周期。factory 当前版本与被遮蔽的安装包身份分开表示，缺少来源元数据的旧主题记录显示“来源未记录”，不推断为本地或商店来源。
+`src/plugins/store/store-install.ts` 的 `PluginInstallation` 是宿主内部管理投影，分别保留 `kind`、`runtime`、版本、来源、可用 artifact 身份与启用状态。`PluginInstallationService` 聚合 factory、安装记录、运行中功能插件及主题目录，`store-host.ts` 负责单一订阅与启停、卸载、回退出厂的接线；两套 runtime 继续各自负责生命周期。factory 当前版本与被遮蔽的安装包身份分开表示，缺少来源元数据的旧主题记录显示“来源未记录”，不推断为本地或商店来源。
 
 管理器位于“首选项 > 插件管理”，与设置共用一个受保护、portal 到 body 的 Dialog.Content，返回按钮恢复原设置页。工具菜单不再提供插件商店入口。“可用插件”左侧用“全部 / 插件 / 主题”过滤种类，右侧用“在线 / 本地”切换 catalog 与安装目录；本地导入入口只选择 ZIP。已安装列表混排功能插件与主题，按种类提供适用操作。主题设置保留预览、应用、恢复默认与 override 编辑，安装、更新和卸载归管理器。
 
@@ -776,3 +776,4 @@ API/SDK tarball 已同步至 Ruby 与 toolkit vendor；旧插件仍使用各自�
 `ThemePackageV0.assets` 是主题包顶层字段，不属于 manifest 或 trusted-js 包。JSON 中使用 `{ [name]: { mime, data } }`（data 无 data URL 前缀）；ZIP 描述符声明 MIME，二进制保存为 `assets/<name>`，解包后补 data 再执行主题校验。最多 16 项，名字最多 64 字符，每项 base64 最多 2,097,152 字符；CSS/surface 的 `asset:<name>` 必须能解析为已声明资源。主题 MIME 白名单包含图片及字体，不能据此向 manifest.icon 填 SVG。
 
 trusted-js ZIP 的 `assets/<entry>` 只是入口 JS 的固定容器路径，不代表支持任意静态资源。未声明文件、路径穿越和额外顶层字段继续被拒绝。toolkit 支持内嵌 manifest.icon 及 strings/overrides JSON 收集，但当前主题 pack 未自动收集 assets。格式、限制和制作示例见 [开发指南：图标、资源字段与 ZIP 布局](docs/plugin-development-guide.md#图标资源字段与-zip-布局)。
+

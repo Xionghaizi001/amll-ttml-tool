@@ -19,6 +19,7 @@ export interface TrustedJsPluginEntry {
 	description?: string;
 	author?: string;
 	homepage?: string;
+	networkDomains?: string[];
 	apiVersion: number;
 	/** Module URL, resolved against and required to stay on the app origin. */
 	entry: string;
@@ -105,6 +106,7 @@ export interface TrustedJsConsentRequest {
 	description?: string;
 	author?: string;
 	homepage?: string;
+	networkDomains?: string[];
 	/** Drives the honest wording: desktop consent must mention system risk. */
 	tier: "browser" | "desktop";
 	/** Host-prepared batch; themes are confirmation-only, never code consent. */
@@ -259,13 +261,6 @@ export class TrustedJsPluginService<THost> {
 		const state = this.ports.state.get(pluginId);
 		return { consented: state?.consented, consentKey: state?.consentKey };
 	}
-	restoreConsent(
-		pluginId: string,
-		consent: Pick<TrustedJsPluginStateRecord, "consented" | "consentKey">,
-	): void {
-		const state = this.ports.state.get(pluginId);
-		if (state) this.ports.state.set(pluginId, { ...state, ...consent });
-	}
 
 	/** Host transaction snapshot: restore state and the prior live instance, not KV. */
 	checkpoint(pluginId: string): () => Promise<void> {
@@ -392,6 +387,7 @@ export class TrustedJsPluginService<THost> {
 				author: entry.author,
 				homepage: entry.homepage,
 				providerName: entry.providerName,
+				networkDomains: entry.networkDomains,
 				tier: this.ports.isDesktop() ? "desktop" : "browser",
 			});
 			abort.signal.throwIfAborted();

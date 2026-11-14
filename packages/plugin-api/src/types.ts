@@ -175,6 +175,8 @@ export interface FunctionPluginManifest extends PluginManifestBase {
 	runtime: FunctionPluginRuntime;
 	entry: string;
 	capabilities: Capability[];
+	/** HTTPS hostnames the plugin contacts through network.http. */
+	networkDomains?: string[];
 	contributes?: FunctionContributions;
 	activationEvents?: ActivationEvent[];
 }
@@ -388,6 +390,7 @@ export interface RemotePluginCatalogEntryV0 {
 	channel: RemotePluginChannelV0;
 	/** Plugin API version (trusted-js) or theme API version the artifact targets. */
 	apiVersion: number;
+	networkDomains?: string[];
 	/** Artifact path relative to the provider catalog directory. */
 	entry: string;
 	/** Hex sha-256 of the artifact — the content-addressing red line for immutable delivery. */

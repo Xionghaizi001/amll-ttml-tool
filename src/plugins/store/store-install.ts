@@ -214,7 +214,6 @@ export interface InstallationPorts {
 	): Promise<void>;
 	uninstall(kind: PluginInstallation["kind"], id: string): Promise<void>;
 	revertToFactory(id: string): Promise<void>;
-	reauthorize(id: string): Promise<void>;
 }
 /** Single directory and subscription, with separate runtime and theme semantics. */
 export class PluginInstallationService {
@@ -402,5 +401,4 @@ export class PluginInstallationService {
 	uninstall = (kind: PluginInstallation["kind"], id: string) =>
 		this.ports.uninstall(kind, id);
 	revertToFactory = (id: string) => this.ports.revertToFactory(id);
-	reauthorize = (id: string) => this.ports.reauthorize(id);
 }

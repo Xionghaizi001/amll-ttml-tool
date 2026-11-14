@@ -559,7 +559,7 @@
 		"importZip": "导入插件包（ZIP）",
 		"zipOnly": "请选择 ZIP 插件包",
 		"uninstall": "卸载",
-		"reauthorize": "重新授权",
+		"networkDomains": "请求访问域名：{domains}",
 		"enable": "启用",
 		"status": {
 			"active": "运行中",

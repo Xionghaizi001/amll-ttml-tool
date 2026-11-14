@@ -58,8 +58,10 @@ export async function collectFactoryPlugins(root: string) {
 		if (createHash("sha256").update(bytes).digest("hex") !== item.sha256)
 			throw new Error(`Factory hash mismatch: ${item.id}`);
 		const unpacked = unpackPluginContainer(bytes);
-		if (!unpacked.ok || unpacked.kind !== "trusted-js")
-			throw new Error("Expected trusted-js factory artifact");
+		if (!unpacked.ok)
+			throw new Error(`Invalid factory artifact ${item.id}: ${unpacked.message}`);
+		if (unpacked.kind !== "trusted-js")
+			throw new Error(`Expected trusted-js factory artifact: ${item.id}`);
 		const parsed = parseTrustedJsPackage(unpacked.pkg);
 		if (!parsed.ok) throw new Error("Invalid factory package");
 		const { manifest, code, resources } = parsed.value;
@@ -83,6 +85,7 @@ export async function collectFactoryPlugins(root: string) {
 			version: manifest.version,
 			description: manifest.description,
 			apiVersion: manifest.apiVersion,
+			...(manifest.networkDomains ? { networkDomains: manifest.networkDomains } : {}),
 			channel: "trusted-js",
 			firstParty: true,
 			platforms: ["web", "desktop"],

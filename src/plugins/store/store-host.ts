@@ -27,6 +27,8 @@ import {
 import type { ProviderCatalogEntry } from "./store-providers";
 import { installStoreBatch, prepareStorePackage, resolveStoreDependencies } from "./dependency-install";
 import { installedDependencyNodes } from "../trusted/dependency-context";
+import { getNetworkDomainWarning } from "@amll-ttml-tool/plugin-api/manifest";
+import { PROJECT_PROXY_DOMAINS } from "$/platform/network/project-proxy-config";
 
 /** Browser assembly of the shared trusted-js and theme install gates. */
 
@@ -128,7 +130,9 @@ export const installStoreEntry = async (entry: RemotePluginCatalogEntryV0): Prom
 		const result = await installStoreBatch(plan, {
 			confirm: async (items) => {
 				const lines = items.map((item) => `${item.id}@${item.version}（${item.entry.channel}）`).join("\n");
-				return typeof window === "undefined" || window.confirm(`将安装以下插件及依赖：\n\n${lines}`);
+				const warnings = items.map((item) => getNetworkDomainWarning(item.pkg.manifest, PROJECT_PROXY_DOMAINS)).filter((warning): warning is string => warning !== undefined);
+				const warningText = warnings.length ? `\n\n${warnings.join("\n")}\n` : "";
+				return typeof window === "undefined" || window.confirm(`将安装以下插件及依赖：${warningText}\n${lines}`);
 			},
 			validate: () => {
 				for (const item of plan) {
@@ -226,29 +230,4 @@ export const pluginInstallationService = new PluginInstallationService({
 		else await uninstallTrustedJsPackage(id);
 	},
 	revertToFactory: revertTrustedJsToFactory,
-	reauthorize: async (id) => {
-		const restore = trustedJsPluginService.checkpoint(id);
-		try {
-			// Development consent lives in a separate session state inside the runtime.
-			// Forgetting that state forces its existing consent gate to run again.
-			if (
-				installedTrustedJsService
-					.list()
-					.some((record) => record.id === id && record.source === "dev")
-			)
-				trustedJsPluginService.forget(id);
-			else
-				trustedJsPluginService.restoreConsent(id, {
-					consented: false,
-					consentKey: undefined,
-				});
-			await trustedJsPluginService.setEnabled(id, true);
-			await reloadTrustedJsPlugin(id);
-		} catch (error) {
-			try { await restore(); } catch (rollbackError) {
-				throw new AggregateError([error, rollbackError], `重新授权失败；回滚失败：${String(rollbackError)}`);
-			}
-			throw error;
-		}
-	},
 });
