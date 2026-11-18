@@ -23,7 +23,7 @@ import {
 	useRef,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { ViewportList, type ViewportListRef } from "react-viewport-list";
 import { ContextCommandMenuItem } from "$/components/TopMenu/ContextCommandMenuItem";
 import { useLocalCommand } from "$/components/TopMenu/useLocalCommand";

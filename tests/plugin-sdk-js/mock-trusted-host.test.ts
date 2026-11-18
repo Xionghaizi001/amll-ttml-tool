@@ -137,6 +137,7 @@ describe("MockTrustedJsHost", () => {
 	it("scripts forms and records notifications", async () => {
 		const host = new MockTrustedJsHost({
 			pluginId: "p",
+			capabilities: ["ui.notify"],
 			onShowForm: () => ({ submitted: true, values: { amount: 3 } }),
 		});
 		const result = await host.ui.showForm({ title: "t", fields: [] });
@@ -144,6 +145,11 @@ describe("MockTrustedJsHost", () => {
 		expect(host.shownForms).toHaveLength(1);
 		host.ui.notify({ level: "info", message: "hello" });
 		expect(host.notifications).toEqual([{ level: "info", message: "hello" }]);
+	});
+	it("drops notifications without ui.notify, including in development", () => {
+		const host = new MockTrustedJsHost({ pluginId: "p" });
+		host.ui.notify({ level: "info", message: "hidden" });
+		expect(host.notifications).toEqual([]);
 	});
 
 	it("resolves its string table against a scripted locale", () => {

@@ -6,7 +6,7 @@ import {
 	trustedJsPluginService,
 } from "../trusted/trusted-js-host";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { initializeThemeSurfaceImages } from "$/modules/settings/adapters/theme-surface-images";
 import { setDocumentAppearance } from "$/platform/theme/DomThemeStyleAdapter";
 import { isDarkThemeAtom } from "$/states/main";
@@ -128,7 +128,7 @@ export const ThemeHost = () => {
 						恢复原主题
 					</Button>
 					<Button onClick={() => resolve(false)}>
-						继续使用 {conflict.nextName} 
+						继续使用 {conflict.nextName}
 					</Button>
 				</Flex>
 			</AlertDialog.Content>

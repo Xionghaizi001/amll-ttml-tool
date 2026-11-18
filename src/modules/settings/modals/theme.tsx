@@ -18,7 +18,7 @@ import type { ThemeSurfaceNameV0 } from "@amll-ttml-tool/plugin-api";
 import { useAtomValue } from "jotai";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { themeService } from "$/plugins/adapters/theme-host";
 import { THEME_RESCUE_SHORTCUT } from "$/plugins/ui/ThemeHost";
 import { isDarkThemeAtom } from "$/states/main";

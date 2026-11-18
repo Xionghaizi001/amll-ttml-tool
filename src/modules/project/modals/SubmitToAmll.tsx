@@ -15,7 +15,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { memo, useCallback, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import {
 	createSubmissionName,
 	getLyricSubmissionIssues,

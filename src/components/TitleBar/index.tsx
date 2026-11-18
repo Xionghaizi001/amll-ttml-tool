@@ -1,4 +1,4 @@
-import { SegmentedControl, Text } from "@radix-ui/themes";
+import { Flex, SegmentedControl, Text } from "@radix-ui/themes";
 import { useAtom, useAtomValue } from "jotai";
 import { useSetImmerAtom } from "jotai-immer";
 import type { FC } from "react";
@@ -11,22 +11,22 @@ import { matchesWhenClause } from "$/plugins/adapters/when-clause";
 import { localizeText } from "$/plugins/ui/localized-text";
 import { useActiveMode } from "$/plugins/ui/mode-host";
 import { TitleBarActions } from "$/plugins/ui/TitleBarActions";
-import { selectedLinesAtom, selectedWordsAtom, toolModeAtom } from "$/states/main.ts";
+import {
+	selectedLinesAtom,
+	selectedWordsAtom,
+	toolModeAtom,
+} from "$/states/main.ts";
 import { useKeyBinding } from "$/utils/keybindings.ts";
 import { TopMenu } from "../TopMenu/index.tsx";
 import styles from "./index.module.css";
 
 const ModeSwitchKeyBinding = ({ command }: { command: KeyBindingCommand }) => {
 	const keys = useAtomValue(command.atom);
-	useKeyBinding(
-		keys,
-		() => {
-			// A mode hidden by its `when` clause rejects with "disabled"; the
-			// shortcut then simply does nothing.
-			void command.execute().catch(() => undefined);
-		},
-		[command],
-	);
+	useKeyBinding(keys, () => {
+		// A mode hidden by its `when` clause rejects with "disabled"; the
+		// shortcut then simply does nothing.
+		void command.execute().catch(() => undefined);
+	}, [command]);
 	return null;
 };
 
@@ -79,8 +79,8 @@ export const TitleBar: FC = () => {
 				</span>
 			}
 			endChildren={
-				<>
-					<TitleBarActions activeMode={activeMode} />
+				<Flex align="center" gap="2" flexShrink="0">
+					<TitleBarActions slot="before-title" />
 					{!import.meta.env.TAURI_ENV_PLATFORM && (
 						<Text color="gray" wrap="nowrap" size="2" mr="2">
 							<span className={styles.title}>
@@ -88,7 +88,8 @@ export const TitleBar: FC = () => {
 							</span>
 						</Text>
 					)}
-				</>
+					<TitleBarActions activeMode={activeMode} slot="after-title" />
+				</Flex>
 			}
 			onSpacerClicked={() => {
 				setSelectedLines((o) => o.clear());

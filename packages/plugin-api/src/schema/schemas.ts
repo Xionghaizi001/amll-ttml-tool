@@ -937,6 +937,7 @@ export const REMOTE_PLUGIN_CATALOG_SCHEMA = {
 					homepage: baseManifestProperties.homepage,
 					channel: { enum: ["trusted-js", "theme"] },
 					apiVersion: { type: "integer", minimum: 0 },
+					capabilities: { type: "array", maxItems: 64, items: { enum: ALL_CAPABILITIES } },
 					networkDomains: {
 						type: "array",
 						maxItems: 32,

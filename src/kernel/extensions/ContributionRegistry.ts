@@ -87,6 +87,9 @@ export interface TrustedViewContributionRecord<TView = unknown>
 		| "line-adornment";
 	title: LocalizedText;
 	view: TView;
+	titleBarSlot?: "before-title" | "after-title";
+	order?: number;
+	settingsPlacement?: "root";
 	transformTextInput?(
 		text: string,
 		word: PluginWordV0,
@@ -440,6 +443,9 @@ export interface ExtensionScope<TView = unknown> extends Disposable {
 			| "line-adornment";
 		title: LocalizedText;
 		view: TView;
+		titleBarSlot?: "before-title" | "after-title";
+		order?: number;
+		settingsPlacement?: "root";
 		transformTextInput?(
 			text: string,
 			word: PluginWordV0,
@@ -598,8 +604,12 @@ export class ExtensionRegistry<TView = unknown> {
 					this.contributions.register({ ...input, owner }),
 				);
 			},
-			registerTrustedView: (input) =>
-				disposables.add(this.contributions.register({ ...input, owner })),
+			registerTrustedView: (input) => {
+				requireOwnNamespace(input.id, "trusted view");
+				return disposables.add(
+					this.contributions.register({ ...input, owner }),
+				);
+			},
 			registerMode: (input) =>
 				disposables.add(
 					this.contributions.register({

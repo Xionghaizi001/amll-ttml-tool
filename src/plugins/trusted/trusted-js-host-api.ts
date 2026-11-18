@@ -1,4 +1,5 @@
 import type {
+	Capability,
 	EnablementContext,
 	FormResultV0,
 	FormSchemaV0,
@@ -119,7 +120,22 @@ export interface TrustedJsHostPorts {
 	getLocale(): string;
 	subscribeLocaleChanges(listener: (locale: string) => void): () => void;
 	showForm(schema: FormSchemaV0, signal: AbortSignal): Promise<FormResultV0>;
-	notify(params: NotifyParams, meta: { pluginId: string }): void;
+	notify(
+		params: NotifyParams,
+		meta: {
+			pluginId: string;
+			capabilities: readonly Capability[];
+			development?: boolean;
+		},
+	): void;
+	registerNotificationHandler: (
+		handler: Parameters<
+			TrustedJsHostV0["notificationCenter"]["registerHandler"]
+		>[0],
+	) => () => void;
+	openSettings(pluginId: string, viewId: string): void;
+	getNotificationSources: TrustedJsHostV0["notificationCenter"]["getSources"];
+	subscribeNotificationSources(listener: () => void): () => void;
 	/** The `amll-extensions/plugin-kv` namespace store, keyed by plugin id. */
 	kv: TrustedJsKvPort;
 	network: TrustedJsNetworkPort;
@@ -164,15 +180,24 @@ export const createTrustedJsHost = (
 		scope,
 		signal,
 		strings = {},
+		capabilities = [],
+		development = false,
 	}: {
 		pluginId: string;
 		scope: ExtensionScope;
+		capabilities?: readonly Capability[];
+		development?: boolean;
 		signal?: AbortSignal;
 		/** Validated `contributes.strings` table of the loaded package. */
 		strings?: Readonly<Record<string, LocalizedText>>;
 	},
 ): TrustedJsHostHandle => {
 	const nextSeed = ports.createEditSeed ?? defaultEditSeed;
+	const notificationSource = {
+		pluginId,
+		capabilities: [...capabilities],
+		development,
+	};
 	const unsubscribers = new Set<() => void>();
 	const lifecycle = new AbortController();
 	const assertActive = () => {
@@ -192,6 +217,10 @@ export const createTrustedJsHost = (
 	const assertGithub = () => {
 		assertActive();
 		if (pluginId !== "github.auth") throw new Error("Use the github.auth provider commands");
+	};
+	const assertNotificationProvider = () => {
+		assertActive();
+		if (pluginId !== "builtin.notification-center") throw new Error("Notification delivery is reserved for builtin.notification-center");
 	};
 	const editor = ports.createEditor(pluginId, lifecycle.signal);
 	const host: TrustedJsHostV0 = {
@@ -286,7 +315,13 @@ export const createTrustedJsHost = (
 					metadata,
 					createSeededIdAllocator(nextSeed(pluginId)),
 				);
-				if (!(await ports.importDocument(lyric, { label, signal: lifecycle.signal }))) return cancelled;
+				if (
+					!(await ports.importDocument(lyric, {
+						label,
+						signal: lifecycle.signal,
+					}))
+				)
+					return cancelled;
 				return { ok: true, value: { revision: ports.documents.getRevision() } };
 			},
 		},
@@ -414,19 +449,33 @@ export const createTrustedJsHost = (
 			},
 		},
 		titleBarActions: {
+			registerView: ({ slot, ...input }) => {
+				assertActive();
+				return scope.registerTrustedView({
+					...input,
+					titleBarSlot: slot,
+					kind: "titlebar-group",
+				});
+			},
 			register: (input) => {
 				assertActive();
 				return scope.registerTitleBarAction(input);
 			},
 		},
 		ui: {
+			openSettings: (viewId) => {
+				assertActive();
+				if (!viewId.startsWith(`${pluginId}.`))
+					throw new Error("Settings view must belong to the plugin");
+				ports.openSettings(pluginId, viewId);
+			},
 			showForm: (schema) =>
 				lifecycle.signal.aborted
 					? Promise.resolve({ submitted: false })
 					: ports.showForm(schema, lifecycle.signal),
 			notify: (params) => {
 				assertActive();
-				ports.notify(params, { pluginId });
+				ports.notify(params, notificationSource);
 			},
 			openView: (viewId) => {
 				assertActive();
@@ -440,10 +489,30 @@ export const createTrustedJsHost = (
 			},
 		},
 		github: {
-			authenticate: (token) => { assertGithub(); return github.authenticate(token); },
-			getIdentity: () => { assertGithub(); return github.getIdentity(); },
-			logout: () => { assertGithub(); github.logout(); },
-			post: (path, body) => { assertGithub(); return github.post(path, body); },
+			authenticate: (token) => {
+				assertGithub();
+				return github.authenticate(token);
+			},
+			getIdentity: () => {
+				assertGithub();
+				return github.getIdentity();
+			},
+			logout: () => {
+				assertGithub();
+				github.logout();
+			},
+			post: (path, body) => {
+				assertGithub();
+				return github.post(path, body);
+			},
+		},
+		notificationCenter: {
+			getSources: () => { assertNotificationProvider(); return ports.getNotificationSources(); },
+			onSourcesChanged: (listener) => { assertNotificationProvider(); return track(ports.subscribeNotificationSources(listener)); },
+			registerHandler: (handler) => {
+				assertNotificationProvider();
+				return track(ports.registerNotificationHandler(handler));
+			},
 		},
 		network: {
 			request: (request) =>

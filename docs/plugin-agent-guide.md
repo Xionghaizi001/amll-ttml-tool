@@ -52,6 +52,8 @@
 
 以下接口不存在：`host.audio.play/pause/seek`、任意 `selection.set`、`host.theme`、通用文件系统、任意登录态网络请求、按 capability 自动生成的 `host.extensions` 对象。若需求超出 SDK，应明确提出宿主合同扩展，不导入私有 atom 或 Tauri API 冒充现有能力。
 
+通知必须声明 `capabilities: ["ui.notify"]`，否则 SDK 通知被丢弃，开发插件会收到提示弹框。标题栏可用 `host.titleBarActions.registerView({ id, title, slot: "before-title" | "after-title", order, view })`；设置视图支持 `settingsPlacement: "root"` 作为一级设置项，使用 `host.ui.openSettings(viewId)` 打开。所有 ID 属于自己的插件命名空间，注册随插件卸载自动清理。
+
 ## 3. 插件实现的最小完整路径
 
 1. 使用独立 toolkit 创建项目，确认 vendor API/SDK 与目标宿主匹配。

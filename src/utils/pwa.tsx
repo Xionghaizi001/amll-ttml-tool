@@ -1,7 +1,7 @@
 import { registerSW } from "virtual:pwa-register";
 import { Button, Flex } from "@radix-ui/themes";
 import { t } from "i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 
 if (!import.meta.env.TAURI_ENV_PLATFORM) {
 	const refresh = registerSW({

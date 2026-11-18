@@ -246,7 +246,27 @@ host.ui.closeView(`${pluginId}.dialog`);
 
 ### `host.views.registerView(input)`
 
-注册返回 `DisposableV0`。面板类型为 `sidebar`、`settings-view`、`dialog-view`、`titlebar-group`；设置视图显示在插件管理侧栏。`size` 仅用于 dialog-view，可为 small/medium/large/full。
+`host.ui.notify` 必须在 manifest 的 `capabilities` 中声明 `"ui.notify"`（通知权限）。未声明时通知会被静默丢弃；开发加载的插件会弹框提示缺少权限。通知统一交给出厂插件 `builtin.notification-center`：默认一次性弹出且隐藏通知中心按钮，也可在一级“通知”设置中改为仅收纳；页面位于个性化与关于之间，并可关闭受管来源，关闭后两种显示方式均不展示该来源通知。插件未加载或处理失败时回退到弹出通知。该规则约束 SDK 通知入口，不构成 trusted-js 的沙箱。
+
+注册返回 `DisposableV0`。面板类型为 `sidebar`、`settings-view`、`dialog-view`、`titlebar-group`；设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 后显示为一级设置项，并从插件管理侧栏移除。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。`size` 仅用于 dialog-view，可为 small/medium/large/full。
+
+标题栏 React 视图使用通用 SDK 槽位接口（任何已获准运行的 trusted-js 插件均可使用）：
+
+```tsx
+host.titleBarActions.registerView({
+  id: `${pluginId}.titlebar`, title: "示例入口",
+  slot: "after-title", // before-title 或 after-title，默认 after-title
+  order: 100,          // 同槽位按 order 升序，再按 id 排序
+  view: () => <button type="button">打开面板</button>,
+});
+host.views.registerView({
+  id: `${pluginId}.settings`, kind: "settings-view", title: "示例设置",
+  settingsPlacement: "root", view: Settings,
+});
+host.ui.openSettings(`${pluginId}.settings`);
+```
+
+槽位位于应用标题的前后；桌面没有内联应用标题时仍保留两组槽位。注册 ID 必须属于插件命名空间，卸载时自动移除，返回值也可手动 dispose。通知中心自己使用这一接口实现右上角 popup。通知分发的 `host.notificationCenter.registerHandler` 保留给 `builtin.notification-center` 提供者，普通插件发送通知仍使用 `host.ui.notify`。
 
 ```tsx
 host.views.registerView({

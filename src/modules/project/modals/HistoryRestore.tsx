@@ -20,7 +20,7 @@ import {
 import { useAtom, useSetAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { editorDocumentAdapter } from "$/plugins/adapters/editor-document";
 import {
 	deleteProject,

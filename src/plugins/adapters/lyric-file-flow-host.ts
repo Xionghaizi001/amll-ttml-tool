@@ -1,5 +1,5 @@
 import i18next from "i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { uid } from "uid";
 import {
 	defaultTtmlAuthorGithubAtom,

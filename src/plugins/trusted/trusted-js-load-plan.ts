@@ -56,6 +56,7 @@ const toPluginEntry = (
 	homepage: entry.homepage,
 	networkDomains: entry.networkDomains,
 	apiVersion: entry.apiVersion,
+	capabilities: entry.capabilities,
 	entry: entry.entry,
 	firstParty: entry.firstParty,
 });

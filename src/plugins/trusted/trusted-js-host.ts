@@ -5,7 +5,9 @@ import { pluginSegmentation } from "$/plugins/adapters/segmentation";
 import { createPluginEditor } from "$/plugins/ui/plugin-editor";
 import { TrustedJsStateStorage } from "./trusted-js-state-storage";
 import type { TrustedJsHostV0 } from "@amll-ttml-tool/plugin-sdk-js";
-import { toast } from "react-toastify";
+import { notifyPlugin, registerNotificationHandler } from "$/plugins/adapters/notifications";
+import { globalStore } from "$/states/store";
+import { settingsDialogAtom, settingsTabAtom, pluginStoreDialogAtom, pluginStoreSectionAtom } from "$/states/dialogs";
 import i18n from "i18next";
 import semverGt from "semver/functions/gt";
 import { parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
@@ -109,13 +111,35 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 		return () => i18n.off("languageChanged", listener);
 	},
 	showForm: (schema, signal) => declarativeFormService.showForm(schema, signal),
-	notify: ({ level, message, detail, timeoutMs }, { pluginId }) => {
-		toast[level](
-			[message, detail, `(${pluginId})`].filter(Boolean).join("\n"),
-			{
-				autoClose: timeoutMs,
-			},
-		);
+	notify: notifyPlugin,
+	registerNotificationHandler,
+	getNotificationSources: () => {
+		const entries = new Map(FACTORY_TRUSTED_JS_PLUGINS.map((entry) => [entry.id, entry]));
+		for (const record of installedTrustedJsService.list()) entries.set(record.id, installedTrustedJsService.entry(record.id)!);
+		for (const live of trustedJsPluginService.getLoaded()) entries.set(live.id, trustedJsPluginService.getEntry(live.id)!);
+		return [
+			{ id: "$app", name: i18n.t("notifications.application", "应用") },
+			...[...entries.values()].filter((entry) => entry.capabilities?.includes("ui.notify")).map(({ id, name }) => ({ id, name })),
+		];
+	},
+	subscribeNotificationSources: (listener) => {
+		const unsubscribers = [installedTrustedJsService.subscribe(listener), trustedJsPluginService.subscribe(listener)];
+		return () => { for (const unsubscribe of unsubscribers) unsubscribe(); };
+	},
+	openSettings: (pluginId, viewId) => {
+		const view = extensionRegistry.contributions
+			.getTrustedViews("settings-view")
+			.find(
+				(item) =>
+					item.id === viewId &&
+					item.owner.kind === "plugin" &&
+					item.owner.pluginId === pluginId,
+			);
+		if (!view) throw new Error("Unknown settings view");
+		const root = view.settingsPlacement === "root";
+		globalStore.set(root ? settingsTabAtom : pluginStoreSectionAtom, viewId);
+		globalStore.set(pluginStoreDialogAtom, !root);
+		globalStore.set(settingsDialogAtom, true);
 	},
 	kv: pluginKvStorage,
 	network: pluginNetworkPort,
@@ -167,8 +191,7 @@ export const trustedJsPluginService =
 				runtime: "trusted-js",
 				trusted: true,
 			}),
-		createHost: ({ pluginId, scope, signal, strings }) =>
-			createTrustedJsHost(trustedJsHostPorts, { pluginId, scope, signal, strings }),
+		createHost: (context) => createTrustedJsHost(trustedJsHostPorts, context),
 		requestConsent: (request) => trustedJsConsentService.request(request),
 		state: localStorageStatePort,
 		isDesktop,

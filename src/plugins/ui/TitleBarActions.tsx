@@ -79,23 +79,33 @@ const DeclarativeTitleBarAction = ({
  * the spacer and the window controls, so contributions can never cover the
  * drag region, the mode switcher or the window controls: declarative actions
  * are icon-sized command references (count-capped at registration), and only
- * builtin trusted scopes may mount action-group views here.
+ * trusted SDK plugins may mount views in either title bar slot.
  */
 export const TitleBarActions = ({
 	activeMode,
+	slot = "after-title",
 }: {
 	activeMode?: HostModeContribution;
+	slot?: "before-title" | "after-title";
 }) => {
 	const { actions: registeredActions, groups } = useSyncExternalStore(
 		subscribeContributions,
 		getTitleBarSnapshot,
 		getTitleBarSnapshot,
 	);
-	const actions = registeredActions.filter((action) =>
-		matchesWhenClause(action.when),
+	const actions = registeredActions.filter(
+		(action) => slot === "after-title" && matchesWhenClause(action.when),
 	);
-	const ModeActions = activeMode?.titleBarActions;
-	if (!ModeActions && groups.length === 0 && actions.length === 0) return null;
+	const ModeActions =
+		slot === "after-title" ? activeMode?.titleBarActions : undefined;
+	const slotGroups = groups
+		.filter((group) => (group.titleBarSlot ?? "after-title") === slot)
+		.sort(
+			(a, b) =>
+				(a.order ?? 1000) - (b.order ?? 1000) || a.id.localeCompare(b.id),
+		);
+	if (!ModeActions && slotGroups.length === 0 && actions.length === 0)
+		return null;
 	return (
 		<Flex align="center" gap="3" mr="2" flexShrink="0">
 			{ModeActions && activeMode && (
@@ -110,7 +120,7 @@ export const TitleBarActions = ({
 					<ModeActions />
 				</div>
 			)}
-			{groups.map((group) => {
+			{slotGroups.map((group) => {
 				const GroupView = group.view as ComponentType;
 				return (
 					<div

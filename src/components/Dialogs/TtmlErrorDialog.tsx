@@ -12,7 +12,7 @@ import {
 import { useAtom } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { generateRustcStyleLog } from "$/modules/ttml-processor/message";
 import { ttmlErrorDialogAtom } from "$/states/dialogs.ts";
 import styles from "./TtmlErrorDialog.module.css";

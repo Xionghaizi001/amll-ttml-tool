@@ -9,6 +9,70 @@ import { createRealTrustedHost } from "./real-host-fixture";
 const View = (() => null) as unknown as TrustedJsViewV0;
 
 describe("createTrustedJsHost (real host over the SDK surface)", () => {
+	it("registers namespaced SDK titlebar slots and root settings, then removes them with the scope", () => {
+		const { host, scope, extensions } = createRealTrustedHost({
+			pluginId: "p",
+		});
+		host.titleBarActions.registerView({
+			id: "p.titlebar",
+			title: "Panel",
+			view: View,
+			slot: "before-title",
+			order: 12,
+		});
+		host.views.registerView({
+			id: "p.settings",
+			kind: "settings-view",
+			title: "Settings",
+			view: View,
+			settingsPlacement: "root",
+		});
+		expect(
+			extensions.contributions.getTrustedViews("titlebar-group")[0],
+		).toMatchObject({ titleBarSlot: "before-title", order: 12 });
+		expect(
+			extensions.contributions.getTrustedViews("settings-view")[0],
+		).toMatchObject({ settingsPlacement: "root" });
+		expect(() =>
+			host.titleBarActions.registerView({
+				id: "foreign.titlebar",
+				title: "Invalid",
+				view: View,
+			}),
+		).toThrow("namespace");
+		expect(() => host.notificationCenter.registerHandler(() => true)).toThrow(
+			"reserved",
+		);
+		expect(() => host.notificationCenter.getSources()).toThrow("reserved");
+		scope.dispose();
+		expect(extensions.contributions.getTrustedViews("titlebar-group")).toEqual(
+			[],
+		);
+		expect(extensions.contributions.getTrustedViews("settings-view")).toEqual(
+			[],
+		);
+	});
+
+	it("releases notification source subscriptions when the provider unloads", () => {
+		const unsubscribe = vi.fn();
+		const subscribe = vi.fn(() => unsubscribe);
+		const sources = [{ id: "$app", name: "Application" }];
+		const { host, handle } = createRealTrustedHost({
+			pluginId: "builtin.notification-center",
+			ports: {
+				getNotificationSources: () => sources,
+				subscribeNotificationSources: subscribe,
+			},
+		});
+		const listener = vi.fn();
+		expect(host.notificationCenter.getSources()).toEqual(sources);
+		host.notificationCenter.onSourcesChanged(listener);
+		expect(subscribe).toHaveBeenCalledWith(listener);
+		handle.dispose();
+		expect(unsubscribe).toHaveBeenCalledOnce();
+		expect(() => host.notificationCenter.getSources()).toThrow("disposed");
+	});
+
 	it.each(["dispose", "abort"])(
 		"%s cancels forms and prevents stale host writes and subscriptions",
 		async (action) => {
@@ -388,11 +452,12 @@ describe("createTrustedJsHost (real host over the SDK surface)", () => {
 	});
 
 	it("reads the package string table at the live locale and drops locale listeners on dispose", () => {
-		const { host, handle, setLocale, localeListenerCount } = createRealTrustedHost({
-			pluginId: "p",
-			locale: "zh-CN",
-			strings: { greeting: { default: "Hello {name}", zh: "你好 {name}" } },
-		});
+		const { host, handle, setLocale, localeListenerCount } =
+			createRealTrustedHost({
+				pluginId: "p",
+				locale: "zh-CN",
+				strings: { greeting: { default: "Hello {name}", zh: "你好 {name}" } },
+			});
 		expect(host.i18n.locale).toBe("zh-CN");
 		expect(host.i18n.t("greeting", { name: "A" })).toBe("你好 A");
 		expect(host.i18n.t("missing")).toBe("missing");

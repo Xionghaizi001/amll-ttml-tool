@@ -21,6 +21,7 @@ export interface TrustedJsPluginEntry {
 	homepage?: string;
 	networkDomains?: string[];
 	apiVersion: number;
+	capabilities?: import("@amll-ttml-tool/plugin-api").Capability[];
 	/** Module URL, resolved against and required to stay on the app origin. */
 	entry: string;
 	/** First-party source label; remote entries still require user consent. */
@@ -99,6 +100,7 @@ export interface TrustedJsStatePort {
 }
 
 export interface TrustedJsConsentRequest {
+	capabilities?: TrustedJsPluginEntry["capabilities"];
 	providerName?: string;
 	pluginId: string;
 	name: string;
@@ -130,6 +132,8 @@ export interface TrustedJsLoaderPorts<THost> {
 		scope: ExtensionScope;
 		signal: AbortSignal;
 		strings?: TrustedJsPluginEntry["strings"];
+		capabilities?: TrustedJsPluginEntry["capabilities"];
+		development?: boolean;
 	}): TrustedJsHostHandle<THost>;
 	requestConsent(request: TrustedJsConsentRequest): Promise<boolean>;
 	state: TrustedJsStatePort;
@@ -388,6 +392,7 @@ export class TrustedJsPluginService<THost> {
 				homepage: entry.homepage,
 				providerName: entry.providerName,
 				networkDomains: entry.networkDomains,
+				capabilities: entry.capabilities,
 				tier: this.ports.isDesktop() ? "desktop" : "browser",
 			});
 			abort.signal.throwIfAborted();
@@ -439,6 +444,8 @@ export class TrustedJsPluginService<THost> {
 				scope,
 				signal: abort.signal,
 				strings: entry.strings,
+				capabilities: entry.capabilities,
+				development: entry.development,
 			});
 			const cleanup = await module.activate({
 				pluginId: entry.id,

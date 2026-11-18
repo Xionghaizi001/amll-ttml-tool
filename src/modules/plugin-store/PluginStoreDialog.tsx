@@ -33,7 +33,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import { PluginSettingsSections } from "$/modules/settings/modals/plugins";
 import styles from "$/modules/settings/modals/SettingsDialog.module.css";
 import {
@@ -224,6 +224,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 	const [requestedSection, setSection] = useAtom(pluginStoreSectionAtom);
 	// Fixed title order, independent of the list sort controls.
 	const settingsPages = usePluginSettingsViews()
+		.filter((view) => view.settingsPlacement !== "root")
 		.map((view) => ({ view, title: localizeText(view.title, i18n.language) }))
 		.sort((a, b) => a.title.localeCompare(b.title, i18n.language));
 	const activePage = settingsPages.find(

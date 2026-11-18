@@ -1,5 +1,6 @@
 import type {
 	FormResultV0,
+	Capability,
 	FormSchemaV0,
 	HttpRequestV0,
 	HttpResponseV0,
@@ -65,6 +66,8 @@ export const realHostFixture = (): TTMLLyric => ({
 
 export interface RealTrustedHostOptions {
 	pluginId: string;
+	capabilities?: readonly Capability[];
+	development?: boolean;
 	signal?: AbortSignal;
 	document?: TTMLLyric;
 	selection?: PluginSelectionV0;
@@ -119,7 +122,13 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 			authenticate: async () => ({ status: "network-error" }),
 			getIdentity: async () => ({ status: "missing-token" }),
 			logout: () => {},
-			post: async () => ({ ok: false, error: { code: "network-unavailable", message: "No transport scripted" } }),
+			post: async () => ({
+				ok: false,
+				error: {
+					code: "network-unavailable",
+					message: "No transport scripted",
+				},
+			}),
 		}),
 		segmentation: media.segmentation,
 		registerRomanizationPredictor: (predict) => {
@@ -196,6 +205,10 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 			shownForms.push(schema);
 			return (await options.onShowForm?.(schema)) ?? { submitted: false };
 		},
+		registerNotificationHandler: () => () => {},
+		getNotificationSources: () => [{ id: "$app", name: "Application" }],
+		subscribeNotificationSources: () => () => {},
+		openSettings: () => {},
 		notify: (params) => {
 			notifications.push(params);
 		},
@@ -257,6 +270,8 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 		scope,
 		signal: options.signal,
 		strings: options.strings,
+		capabilities: options.capabilities,
+		development: options.development,
 	});
 	return {
 		host: handle.host,

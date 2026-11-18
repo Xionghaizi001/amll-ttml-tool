@@ -1,4 +1,5 @@
 import {
+	Alert24Regular,
 	Info24Regular,
 	Keyboard24Regular,
 	PaintBrush24Regular,
@@ -7,7 +8,7 @@ import {
 import { Box, Dialog, Heading, Text } from "@radix-ui/themes";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAtom } from "jotai";
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	pluginStoreDialogAtom,
@@ -17,6 +18,8 @@ import {
 import { PluginManager } from "$/modules/plugin-store/PluginStoreDialog";
 import { SettingsAboutTab } from "./about";
 import { SettingsCommonTab } from "./common";
+import { useSettingsViews } from "$/plugins/ui/settings-views";
+import { localizeText } from "$/plugins/ui/localized-text";
 import { SettingsKeyBindingsDialog } from "./keybindings";
 import { SettingsPersonalizationTab } from "./personalization";
 import styles from "./SettingsDialog.module.css";
@@ -41,7 +44,12 @@ export const SettingsDialog = memo(() => {
 	const [activeSubpage, setActiveSubpage] = useState<SettingsSubpage | null>(
 		null,
 	);
-	const { t } = useTranslation();
+	const { t, i18n } = useTranslation();
+	const rootSettingsViews = useSettingsViews().filter(
+		(view) => view.settingsPlacement === "root",
+	);
+	const activeView = rootSettingsViews.find((view) => view.id === requestedTab);
+	const ActiveView = activeView?.view as ComponentType | undefined;
 
 	const tabConfig = useMemo(
 		() => [
@@ -60,13 +68,18 @@ export const SettingsDialog = memo(() => {
 				icon: PaintBrush24Regular,
 				label: t("settingsDialog.tab.appearance", "个性化"),
 			},
+			...rootSettingsViews.map((view) => ({
+				value: view.id,
+				icon: Alert24Regular,
+				label: localizeText(view.title, i18n.language),
+			})),
 			{
 				value: "about",
 				icon: Info24Regular,
 				label: t("settingsDialog.tab.about", "关于"),
 			},
 		],
-		[t],
+		[t, rootSettingsViews, i18n.language],
 	);
 	const activeTab = tabConfig.some((tab) => tab.value === requestedTab)
 		? requestedTab
@@ -204,6 +217,17 @@ export const SettingsDialog = memo(() => {
 													/>
 												)}
 												{activeTab === "about" && <SettingsAboutTab />}
+												{ActiveView && activeView && (
+													<div
+														data-amll-plugin-scope={
+															activeView.owner.kind === "plugin"
+																? activeView.owner.pluginId
+																: activeView.owner.id
+														}
+													>
+														<ActiveView />
+													</div>
+												)}
 											</motion.div>
 										</AnimatePresence>
 									</Box>

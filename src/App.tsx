@@ -30,7 +30,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ErrorBoundary } from "react-error-boundary";
 import { useTranslation } from "react-i18next";
-import { ToastContainer, toast } from "react-toastify";
+import { ToastContainer } from "react-toastify";
+import { toast } from "./plugins/adapters/notifications";
 import semverGt from "semver/functions/gt";
 import styles from "./App.module.css";
 import DarkThemeDetector from "./components/DarkThemeDetector";
@@ -184,7 +185,7 @@ function EditorApp() {
 						setSettingsTab("about");
 						setSettingsOpen(true);
 					},
-				}
+				},
 			);
 		}
 	}, [status, update, t, setSettingsOpen, setSettingsTab]);
@@ -332,7 +333,7 @@ function EditorApp() {
 					<Theme appearance={effectiveTheme} style={{ display: "contents" }}>
 						<ToastContainer theme={effectiveTheme} />
 					</Theme>,
-					document.body
+					document.body,
 				)}
 			</ErrorBoundary>
 		</Theme>

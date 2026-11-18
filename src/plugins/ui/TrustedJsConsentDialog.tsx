@@ -59,6 +59,11 @@ export const TrustedJsConsentDialog = () => {
 						{request.pluginId}
 					</Text>
 					{request.description && <Text size="2">{request.description}</Text>}
+					{request.capabilities?.includes("ui.notify") && (
+						<Text size="2">
+							{t("plugins.trustedConsent.notifications", "请求权限：通知")}
+						</Text>
+					)}
 					{request.networkDomains && request.networkDomains.length > 0 && (
 						<Text size="2">
 							{t("pluginStore.networkDomains", "请求访问域名：{domains}", {

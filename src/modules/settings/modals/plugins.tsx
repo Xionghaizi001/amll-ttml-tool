@@ -9,7 +9,7 @@ import { Button, Flex, Switch } from "@radix-ui/themes";
 import { useAtom } from "jotai";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import {
 	installedTrustedJsService,
 	installTrustedJsPackage,

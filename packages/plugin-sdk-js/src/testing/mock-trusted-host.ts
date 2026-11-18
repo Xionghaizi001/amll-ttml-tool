@@ -1,5 +1,6 @@
 import type {
 	DocumentOpV0,
+	Capability,
 	FormResultV0,
 	FormSchemaV0,
 	HttpRequestV0,
@@ -39,6 +40,10 @@ export interface MockTrustedJsHostOptions {
 	segmentation?: TrustedJsHostV0["segmentation"];
 	github?: TrustedJsHostV0["github"];
 	pluginId: string;
+	capabilities?: readonly Capability[];
+	development?: boolean;
+	onNotificationDropped?: () => void;
+	notificationSources?: { id: string; name: string }[];
 	document?: PluginDocumentV0;
 	selection?: PluginSelectionV0;
 	project?: TrustedJsProjectInfoV0;
@@ -452,6 +457,8 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	};
 
 	readonly titleBarActions: TrustedJsHostV0["titleBarActions"] = {
+		registerView: (input) =>
+			this.views.registerView({ ...input, kind: "titlebar-group" }),
 		register: (input) => {
 			this.requireOwnNamespace(
 				input.command,
@@ -472,6 +479,13 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	};
 
 	readonly ui: TrustedJsHostV0["ui"] = {
+		openSettings: (viewId) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			this.requireOwnNamespace(viewId, "settings view");
+			if (this.viewRegistry.get(viewId)?.kind !== "settings-view")
+				throw new Error("Unknown settings view");
+			this.openedSettingsView = viewId;
+		},
 		showForm: async (schema) => {
 			const parsed = parseFormSchema(schema);
 			if (!parsed.ok) throw new Error("Invalid form schema");
@@ -479,6 +493,11 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 			return (await this.options.onShowForm?.(schema)) ?? { submitted: false };
 		},
 		notify: (params) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			if (!this.options.capabilities?.includes("ui.notify")) {
+				if (this.options.development) this.options.onNotificationDropped?.();
+				return;
+			}
 			this.notifications.push(clone(params));
 			this.options.onNotify?.(params);
 		},
@@ -495,6 +514,44 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 			this.openViewIds.delete(viewId);
 		},
 	};
+	openedSettingsView: string | null = null;
+	private notificationHandler?: Parameters<
+		TrustedJsHostV0["notificationCenter"]["registerHandler"]
+	>[0];
+	readonly notificationCenter: TrustedJsHostV0["notificationCenter"] = {
+		getSources: () => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			if (this.pluginId !== "builtin.notification-center") throw new Error("Notification delivery is reserved for builtin.notification-center");
+			return clone(this.options.notificationSources ?? [{ id: "$app", name: "Application" }]);
+		},
+		onSourcesChanged: () => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			if (this.pluginId !== "builtin.notification-center") throw new Error("Notification delivery is reserved for builtin.notification-center");
+			return { dispose: () => {} };
+		},
+		registerHandler: (handler) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			if (this.pluginId !== "builtin.notification-center")
+				throw new Error(
+					"Notification delivery is reserved for builtin.notification-center",
+				);
+			if (this.notificationHandler)
+				throw new Error("A notification provider is already registered");
+			this.notificationHandler = handler;
+			return {
+				dispose: () => {
+					if (this.notificationHandler === handler)
+						this.notificationHandler = undefined;
+				},
+			};
+		},
+	};
+	/** Sends an application notice to a scripted notification provider. */
+	deliverNotification(
+		notice: Parameters<NonNullable<typeof this.notificationHandler>>[0],
+	): boolean {
+		return this.notificationHandler?.(notice) ?? false;
+	}
 
 	readonly storage: TrustedJsHostV0["storage"] = {
 		kv: {
@@ -511,13 +568,22 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 
 	get github(): TrustedJsHostV0["github"] {
 		if (this.disposed) throw new Error("Plugin host is disposed");
-		if (this.pluginId !== "github.auth") throw new Error("Use the github.auth provider commands");
-		return this.options.github ?? {
-			authenticate: async () => ({ status: "network-error" }),
-			getIdentity: async () => ({ status: "missing-token" }),
-			logout: () => {},
-			post: async () => ({ ok: false, error: { code: "network-unavailable", message: "No GitHub transport scripted" } }),
-		};
+		if (this.pluginId !== "github.auth")
+			throw new Error("Use the github.auth provider commands");
+		return (
+			this.options.github ?? {
+				authenticate: async () => ({ status: "network-error" }),
+				getIdentity: async () => ({ status: "missing-token" }),
+				logout: () => {},
+				post: async () => ({
+					ok: false,
+					error: {
+						code: "network-unavailable",
+						message: "No GitHub transport scripted",
+					},
+				}),
+			}
+		);
 	}
 
 	readonly network: TrustedJsHostV0["network"] = {
@@ -586,6 +652,8 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	readonly views: TrustedJsHostV0["views"] = {
 		registerMode: (input) => this.modeRegistry.add(input.modeId, input),
 		registerView: (input) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			this.requireOwnNamespace(input.id, "trusted view");
 			const registration = this.viewRegistry.add(input.id, input);
 			return {
 				dispose: () => {
@@ -679,6 +747,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 
 	/** Simulates the host disposing the plugin scope: every registration goes. */
 	dispose(): void {
+		this.notificationHandler = undefined;
 		this.disposed = true;
 		this.commandRegistry.clear();
 		this.menuRegistry.clear();

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { toast } from "react-toastify";
+import { toast } from "$/plugins/adapters/notifications";
 import {
 	initializeTrustedJsPlugins,
 	trustedJsPluginService,
@@ -26,8 +26,11 @@ export const TrustedJsHost = () => {
 	}, []);
 	useEffect(() => {
 		const stableTimer = window.setTimeout(() => {
-			try { trustedJsPluginService.confirmStartupStable(); }
-			catch (error) { toast.error(`插件状态保存失败：${String(error)}`); }
+			try {
+				trustedJsPluginService.confirmStartupStable();
+			} catch (error) {
+				toast.error(`插件状态保存失败：${String(error)}`);
+			}
 		}, 5000);
 		return () => window.clearTimeout(stableTimer);
 	}, []);

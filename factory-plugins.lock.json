@@ -2,6 +2,12 @@
   "lockVersion": 0,
   "plugins": [
     {
+      "id": "builtin.notification-center",
+      "version": "1.0.0",
+      "sha256": "da1f43c010ee4419ccbb722058c82b437914a9e7c2bd541b94b20bcbc847f6e6",
+      "source": "vendor/plugin-store/da1f43c010ee4419ccbb722058c82b437914a9e7c2bd541b94b20bcbc847f6e6.zip"
+    },
+    {
       "id": "builtin.time-shift",
       "version": "1.1.1",
       "sha256": "0e3fbe3127c16aa9351cad47130336b43d155f1e5e938a37aea013c00bc89108",

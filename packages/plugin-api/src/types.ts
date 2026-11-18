@@ -12,6 +12,7 @@ export type CoreCapability =
 	| "lyrics.core"
 	| "lyrics.ruby"
 	| "lyrics.format"
+	/** Notification permission. Missing declarations are silently dropped by the host. */
 	| "ui.notify"
 	| "ui.form"
 	| "storage.kv"
@@ -390,6 +391,8 @@ export interface RemotePluginCatalogEntryV0 {
 	channel: RemotePluginChannelV0;
 	/** Plugin API version (trusted-js) or theme API version the artifact targets. */
 	apiVersion: number;
+	/** Declarations for direct trusted-js modules; packaged plugins use their manifest. */
+	capabilities?: Capability[];
 	networkDomains?: string[];
 	/** Artifact path relative to the provider catalog directory. */
 	entry: string;

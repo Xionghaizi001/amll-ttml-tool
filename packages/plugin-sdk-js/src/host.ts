@@ -28,6 +28,8 @@ import type {
 	PointerEvent,
 	ReactElement,
 	RefObject,
+	ReactNode,
+	MouseEventHandler,
 } from "react";
 
 /**
@@ -219,11 +221,39 @@ export interface TrustedJsMenusV0 {
 export interface TrustedJsTitleBarActionsV0 {
 	/** Declarative title bar action; the host caps the count per plugin. */
 	register(input: TitleBarActionContribution): DisposableV0;
+	/** Mounts a React view in a fixed title bar slot; removed on unload. */
+	registerView(input: {
+		id: string;
+		title: LocalizedText;
+		view: TrustedJsViewV0;
+		slot?: "before-title" | "after-title";
+		order?: number;
+	}): DisposableV0;
+}
+
+/** Session-only notice delivered to the notification-center provider. */
+export interface TrustedJsNotificationV0 {
+	level: NotifyParams["level"];
+	content: ReactNode | (() => ReactNode);
+	detail?: string;
+	source?: string;
+	onClick?: MouseEventHandler;
+}
+
+export interface TrustedJsNotificationsV0 {
+	/** Managed sources: the application and plugins declaring ui.notify. Provider-only. */
+	getSources(): { id: string; name: string }[];
+	onSourcesChanged(listener: () => void): DisposableV0;
+	/** Reserved for builtin.notification-center. Return true to suppress the default popup. */
+	registerHandler(
+		handler: (notice: TrustedJsNotificationV0) => boolean,
+	): DisposableV0;
 }
 
 export interface TrustedJsUiV0 {
 	/** Renders a declarative form; unloading the plugin resolves with `{ submitted: false }`. */
 	showForm(schema: FormSchemaV0): Promise<FormResultV0>;
+	/** Requires manifest capability `ui.notify`; otherwise dropped (development plugins get a dialog). */
 	notify(params: NotifyParams): void;
 	/**
 	 * Opens one of this plugin's registered `dialog-view` trusted views as a
@@ -233,6 +263,8 @@ export interface TrustedJsUiV0 {
 	openView(viewId: string): void;
 	/** Closes a view opened with `openView`; unknown or closed ids are ignored. */
 	closeView(viewId: string): void;
+	/** Opens this plugin's registered settings-view in its configured settings location. */
+	openSettings(viewId: string): void;
 }
 
 /**
@@ -251,7 +283,14 @@ export interface TrustedJsNetworkV0 {
 /** GitHub account projection; never includes credentials. */
 export type GithubIdentityV0 =
 	| { status: "ok"; profile: { login: string; id: number } }
-	| { status: "missing-token" | "invalid-token" | "user-missing" | "network-error" | "cancelled" }
+	| {
+			status:
+				| "missing-token"
+				| "invalid-token"
+				| "user-missing"
+				| "network-error"
+				| "cancelled";
+	  }
 	| { status: "user-error"; code: number };
 
 /** Host credential bridge reserved for the external `github.auth` provider.
@@ -371,6 +410,8 @@ export interface TrustedJsPanelViewV0 {
 	view: TrustedJsViewV0;
 	/** `dialog-view` width: the form sizes plus `full` (viewport width). Defaults to the host dialog width. */
 	size?: "small" | "medium" | "large" | "full";
+	/** settings-view only; defaults to the plugin manager. */
+	settingsPlacement?: "root";
 }
 
 export interface TrustedJsWordEditorPropsV0 {
@@ -482,6 +523,7 @@ export interface TrustedJsHostV0 {
 	commands: TrustedJsCommandsV0;
 	menus: TrustedJsMenusV0;
 	titleBarActions: TrustedJsTitleBarActionsV0;
+	notificationCenter: TrustedJsNotificationsV0;
 	ui: TrustedJsUiV0;
 	storage: TrustedJsStorageV0;
 	network: TrustedJsNetworkV0;
