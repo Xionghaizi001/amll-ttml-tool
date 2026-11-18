@@ -14,6 +14,7 @@ import { parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
 import { IndexedDbTrustedJsStorage } from "$/platform/storage/IndexedDbTrustedJsStorage";
 import { InstalledTrustedJsService } from "./installed-trusted-js";
 import { getHostEnablementContext } from "$/plugins/adapters/enablement-context";
+import { localizeText } from "$/plugins/ui/localize";
 import { extensionRegistry } from "$/plugins/adapters/extension-host";
 import {
 	getHostProjectInfo,
@@ -55,7 +56,7 @@ import {
 	TrustedJsPluginService,
 	type TrustedJsPluginEntry,
 	type TrustedJsPluginStateRecord,
-
+	type TrustedJsStatePort,
 } from "./trusted-js-service";
 import { dependencyOrder } from "./dependencies";
 import { createOverrideConflictNotices, resolveEntryOverrides } from "./plugin-overrides";
@@ -119,7 +120,15 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 		for (const live of trustedJsPluginService.getLoaded()) entries.set(live.id, trustedJsPluginService.getEntry(live.id)!);
 		return [
 			{ id: "$app", name: i18n.t("notifications.application", "应用") },
-			...[...entries.values()].filter((entry) => entry.capabilities?.includes("ui.notify")).map(({ id, name }) => ({ id, name })),
+			...[...entries.values()]
+				.filter((entry) => entry.capabilities?.includes("ui.notify"))
+				.map((entry) => {
+					const title = entry.strings?.["source.title"] ?? entry.strings?.title;
+					return {
+						id: entry.id,
+						name: title ? localizeText(title, i18n.language) : entry.name,
+					};
+				}),
 		];
 	},
 	subscribeNotificationSources: (listener) => {
@@ -158,12 +167,30 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 };
 
 const localStorageStatePort = new TrustedJsStateStorage();
+const NON_DISABLEABLE_PLUGIN_ID = "builtin.notification-center";
+
+const trustedJsStatePort: TrustedJsStatePort = {
+	get: (pluginId) => {
+		const state = localStorageStatePort.get(pluginId);
+		return pluginId === NON_DISABLEABLE_PLUGIN_ID && state?.disabled
+			? { ...state, disabled: false, disabledReason: undefined }
+			: state;
+	},
+	set: (pluginId, state) =>
+		localStorageStatePort.set(
+			pluginId,
+			pluginId === NON_DISABLEABLE_PLUGIN_ID
+				? { ...state, disabled: false, disabledReason: undefined }
+				: state,
+		),
+	remove: (pluginId) => localStorageStatePort.remove(pluginId),
+};
 
 /** Read-only state snapshot for management UI (enabled/crash accounting). */
 export const getTrustedJsPluginState = (
 	pluginId: string,
 ): TrustedJsPluginStateRecord | null => {
-	try { return localStorageStatePort.get(pluginId); }
+	try { return trustedJsStatePort.get(pluginId); }
 	catch { return { crashes: 0, pending: false, disabled: true }; }
 };
 
@@ -193,7 +220,7 @@ export const trustedJsPluginService =
 			}),
 		createHost: (context) => createTrustedJsHost(trustedJsHostPorts, context),
 		requestConsent: (request) => trustedJsConsentService.request(request),
-		state: localStorageStatePort,
+		state: trustedJsStatePort,
 		isDesktop,
 		isDesktopTrustEnabled: isDesktopTrustedJsEnabled,
 		warn: (message) => console.warn(message),

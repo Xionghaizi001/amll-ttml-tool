@@ -4,38 +4,38 @@
     {
       "id": "builtin.notification-center",
       "version": "1.0.0",
-      "sha256": "da1f43c010ee4419ccbb722058c82b437914a9e7c2bd541b94b20bcbc847f6e6",
-      "source": "vendor/plugin-store/da1f43c010ee4419ccbb722058c82b437914a9e7c2bd541b94b20bcbc847f6e6.zip"
+      "sha256": "ff82cd96989eae8efb33012ce9cca407a17f451bba7f937ddb88efa67bc87852",
+      "source": "vendor/plugin-store/ff82cd96989eae8efb33012ce9cca407a17f451bba7f937ddb88efa67bc87852.zip"
     },
     {
       "id": "builtin.time-shift",
-      "version": "1.1.1",
-      "sha256": "0e3fbe3127c16aa9351cad47130336b43d155f1e5e938a37aea013c00bc89108",
-      "source": "vendor/plugin-store/0e3fbe3127c16aa9351cad47130336b43d155f1e5e938a37aea013c00bc89108.zip"
+      "version": "1.1.2",
+      "sha256": "cf7fba88d522a7d27c56b450031d306ecb20625601d09f099d4ef53e47b02274",
+      "source": "vendor/plugin-store/cf7fba88d522a7d27c56b450031d306ecb20625601d09f099d4ef53e47b02274.zip"
     },
     {
       "id": "builtin.sync-line-timestamps",
-      "version": "1.0.0",
-      "sha256": "15e2dc559e33392bdcf28d2c5d69ef1e37c44609e4f331c9956e4762f59c69f0",
-      "source": "vendor/plugin-store/15e2dc559e33392bdcf28d2c5d69ef1e37c44609e4f331c9956e4762f59c69f0.zip"
+      "version": "1.0.1",
+      "sha256": "05295aefa29d295b9f153c13ec85fda252dafb22240a47590f1d1d7fcd9b4ca5",
+      "source": "vendor/plugin-store/05295aefa29d295b9f153c13ec85fda252dafb22240a47590f1d1d7fcd9b4ca5.zip"
     },
     {
       "id": "builtin.plain-text-import",
-      "version": "1.0.0",
-      "sha256": "6d26b92d6047b9486f339d4c4143dcac2756f8078f1880bd4b842c8b70a23956",
-      "source": "vendor/plugin-store/6d26b92d6047b9486f339d4c4143dcac2756f8078f1880bd4b842c8b70a23956.zip"
+      "version": "1.0.1",
+      "sha256": "196baf507f09343c8ca1b0333047895005146642540bb15e48682a073c743a20",
+      "source": "vendor/plugin-store/196baf507f09343c8ca1b0333047895005146642540bb15e48682a073c743a20.zip"
     },
     {
       "id": "builtin.formats",
       "version": "1.0.0",
-      "sha256": "0d9a95d25aa2d0dd6dc30f80c17b165cc70ea0cfc3bd332989ca620f64f1339a",
-      "source": "vendor/plugin-store/0d9a95d25aa2d0dd6dc30f80c17b165cc70ea0cfc3bd332989ca620f64f1339a.zip"
+      "sha256": "b5bff81f9841692505062445ea23e33453d9132ea7915c743a230e1f2a82ceeb",
+      "source": "vendor/plugin-store/b5bff81f9841692505062445ea23e33453d9132ea7915c743a230e1f2a82ceeb.zip"
     },
     {
       "id": "builtin.metronome",
-      "version": "1.0.0",
-      "sha256": "3b577cbd43c927ece198b9f1137d648b2c1c4d0ddb3270ecfba4e770ef9fcfa0",
-      "source": "vendor/plugin-store/3b577cbd43c927ece198b9f1137d648b2c1c4d0ddb3270ecfba4e770ef9fcfa0.zip"
+      "version": "1.0.1",
+      "sha256": "17436e109b1c8f97bfc449a96be7bc79f7d8476e2c89ccc7b21e43d0f2faecfd",
+      "source": "vendor/plugin-store/17436e109b1c8f97bfc449a96be7bc79f7d8476e2c89ccc7b21e43d0f2faecfd.zip"
     },
     {
       "id": "builtin.outline",
@@ -45,33 +45,33 @@
     },
     {
       "id": "builtin.metadata",
-      "version": "1.1.0",
-      "sha256": "bac6993c012c3d848c834eb67089d495f1fa148881278bc31fcd682fcd92a6dd",
-      "source": "vendor/plugin-store/bac6993c012c3d848c834eb67089d495f1fa148881278bc31fcd682fcd92a6dd.zip"
+      "version": "1.1.1",
+      "sha256": "05a610202a8bbbbac97268a13311683f59c1e8a8b942557500b874c1df6e230d",
+      "source": "vendor/plugin-store/05a610202a8bbbbac97268a13311683f59c1e8a8b942557500b874c1df6e230d.zip"
     },
     {
       "id": "builtin.ruby",
-      "version": "1.0.0",
-      "sha256": "0477d926eabbcfe98b9e53328a49c6f709fa68cca931ab4f77925457641b9784",
-      "source": "vendor/plugin-store/0477d926eabbcfe98b9e53328a49c6f709fa68cca931ab4f77925457641b9784.zip"
+      "version": "1.0.1",
+      "sha256": "0b26f18aee64031a54185b75561cd1c22920614254a8540ae257f6ad1a9c0d40",
+      "source": "vendor/plugin-store/0b26f18aee64031a54185b75561cd1c22920614254a8540ae257f6ad1a9c0d40.zip"
     },
     {
       "id": "builtin.word-tools",
-      "version": "1.0.0",
-      "sha256": "b8af02997ed409e6b61ea8891722bf07626410eaa296b625bd99fa279ba52a03",
-      "source": "vendor/plugin-store/b8af02997ed409e6b61ea8891722bf07626410eaa296b625bd99fa279ba52a03.zip"
+      "version": "1.0.1",
+      "sha256": "d3f94efb2380b9f16e4f6ec0801f01f9802f7722e5058fc778e371fed72ab22b",
+      "source": "vendor/plugin-store/d3f94efb2380b9f16e4f6ec0801f01f9802f7722e5058fc778e371fed72ab22b.zip"
     },
     {
       "id": "builtin.segmentation",
-      "version": "1.1.0",
-      "sha256": "8a11fc455fbeba2f073e419b94b3a48f3a7b9ef798dfc8dbbccc6a614b1a2d54",
-      "source": "vendor/plugin-store/8a11fc455fbeba2f073e419b94b3a48f3a7b9ef798dfc8dbbccc6a614b1a2d54.zip"
+      "version": "1.1.1",
+      "sha256": "99ccaecb0df9221c2d091354d88478097b5121e6ab02a435800c4b02dbb43e7e",
+      "source": "vendor/plugin-store/99ccaecb0df9221c2d091354d88478097b5121e6ab02a435800c4b02dbb43e7e.zip"
     },
     {
       "id": "builtin.lrclib",
-      "version": "1.0.0",
-      "sha256": "56e83ad062d432dcc1f794b0cce0377df12cb8c6a9ecd026969e194474f2c275",
-      "source": "vendor/plugin-store/56e83ad062d432dcc1f794b0cce0377df12cb8c6a9ecd026969e194474f2c275.zip"
+      "version": "1.0.1",
+      "sha256": "e2ecb2fe99845a2a980e7f319b7b8d5ae6de3f2626c7dd986a6c43189e15d82a",
+      "source": "vendor/plugin-store/e2ecb2fe99845a2a980e7f319b7b8d5ae6de3f2626c7dd986a6c43189e15d82a.zip"
     }
   ]
 }

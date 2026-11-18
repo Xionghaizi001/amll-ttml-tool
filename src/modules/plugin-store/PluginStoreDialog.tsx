@@ -76,6 +76,7 @@ const CHANNEL_ICONS = {
 	"trusted-js": <Javascript24Regular />,
 	theme: <PaintBrush24Regular />,
 };
+const NON_DISABLEABLE_PLUGIN_ID = "builtin.notification-center";
 interface CatalogEntryRowProps {
 	entry: ProviderCatalogEntry;
 	installedVersion: string | null;
@@ -97,6 +98,7 @@ const CatalogEntryRow = ({
 }: CatalogEntryRowProps) => {
 	const { t } = useTranslation();
 	const badge = CHANNEL_BADGES[entry.channel];
+	const disableable = entry.id !== NON_DISABLEABLE_PLUGIN_ID;
 
 	const installed = installedVersion !== null || trustedLive !== undefined;
 	const statusBadge = entry.blockedReason ? (
@@ -127,7 +129,12 @@ const CatalogEntryRow = ({
 				size="1"
 				variant="soft"
 				color={enabled ? "gray" : undefined}
-				disabled={busy || !installed || !onToggle}
+				disabled={busy || !installed || !onToggle || !disableable}
+				title={
+					!disableable
+						? t("pluginStore.requiredPlugin", "此插件为必需插件，不能禁用")
+						: undefined
+				}
 				aria-label={`${entry.name} ${enabled ? t("pluginStore.disable", "禁用") : t("pluginStore.enable", "启用")}`}
 				onClick={onToggle}
 			>
@@ -447,6 +454,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 		);
 	const installedRows = (items: typeof installations) =>
 		items.map((item) => {
+			const disableable = item.id !== NON_DISABLEABLE_PLUGIN_ID;
 			const trusted = item.trustedJs;
 			const removable =
 				item.source !== "builtin" || Boolean(trusted?.hasInstalledPackage);
@@ -592,7 +600,15 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 								variant="soft"
 								color={item.enabled ? "gray" : undefined}
 								aria-label={`${item.name} ${item.enabled ? t("pluginStore.disable", "禁用") : t("pluginStore.enable", "启用")}`}
-								disabled={busy !== null || item.theme?.safeMode}
+								disabled={busy !== null || item.theme?.safeMode || !disableable}
+								title={
+									!disableable
+										? t(
+												"pluginStore.requiredPlugin",
+												"此插件为必需插件，不能禁用",
+											)
+										: undefined
+								}
 								onClick={() =>
 									void run(item.id, async () => {
 										const enabled = !item.enabled;
@@ -816,7 +832,9 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 																	installedVersion={item?.version ?? null}
 																	enabled={item?.enabled ?? false}
 																	onToggle={
-																		item && !item.theme?.safeMode
+																		item &&
+																		!item.theme?.safeMode &&
+																		item.id !== NON_DISABLEABLE_PLUGIN_ID
 																			? () =>
 																					void run(item.id, async () => {
 																						await pluginInstallationService.setEnabled(

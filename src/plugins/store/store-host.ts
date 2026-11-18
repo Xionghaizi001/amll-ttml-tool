@@ -200,6 +200,8 @@ export const pluginInstallationService = new PluginInstallationService({
 		};
 	},
 	setEnabled: async (kind, id, enabled) => {
+		if (kind === "function" && id === "builtin.notification-center" && !enabled)
+			throw new Error("通知中心不可禁用");
 		if (kind === "theme") {
 			if (enabled) {
 				themeService.setSafeMode(false);
