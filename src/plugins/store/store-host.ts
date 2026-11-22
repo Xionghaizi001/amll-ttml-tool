@@ -29,18 +29,20 @@ import { installStoreBatch, prepareStorePackage, resolveStoreDependencies } from
 import { installedDependencyNodes } from "../trusted/dependency-context";
 import { getNetworkDomainWarning } from "@amll-ttml-tool/plugin-api/manifest";
 import { PROJECT_PROXY_DOMAINS } from "$/platform/network/project-proxy-config";
+import { platformFetch } from "$/platform/network/TauriHttpTransport";
 
-/** Browser assembly of the shared trusted-js and theme install gates. */
+/** Platform assembly of the shared trusted-js and theme install gates. */
 
 const fetchArtifact = async (path: string): Promise<Uint8Array> => {
 	const base = import.meta.env.BASE_URL ?? "/";
-	const response = await fetch(
+	const response = await platformFetch(
 		new URL(path, new URL(base, window.location.href)),
 		{
 			credentials: "omit",
 			redirect: "error",
 			signal: AbortSignal.timeout(30000),
 		},
+		{ timeoutMs: 30_000, maxResponseBytes: 48 * 1024 * 1024 },
 	);
 	if (!response.ok)
 		throw new Error(`artifact request failed with status ${response.status}`);

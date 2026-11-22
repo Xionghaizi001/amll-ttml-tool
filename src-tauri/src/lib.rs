@@ -5,6 +5,7 @@ struct HttpRequestData {
     headers: Option<std::collections::HashMap<String, String>>,
     body: Option<String>,
     timeout_ms: Option<u64>,
+    max_response_bytes: Option<usize>,
 }
 
 #[derive(serde::Serialize)]
@@ -36,11 +37,22 @@ async fn http_request(request: HttpRequestData) -> Result<HttpResponseData, Stri
     if let Some(timeout_ms) = request.timeout_ms {
         builder = builder.timeout(std::time::Duration::from_millis(timeout_ms));
     }
-    let response = builder.send().await.map_err(|_| "network unavailable".to_owned())?;
+    let mut response = builder.send().await.map_err(|_| "network unavailable".to_owned())?;
     let status = response.status();
     let headers = response.headers().iter().filter_map(|(name, value)|
         Some((name.to_string(), value.to_str().ok()?.to_owned()))).collect();
-    let body = response.bytes().await.map_err(|_| "network unavailable".to_owned())?.to_vec();
+    if let Some(limit) = request.max_response_bytes {
+        if response.content_length().is_some_and(|length| length > limit as u64) {
+            return Err("响应超过大小限制".to_owned());
+        }
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "network unavailable".to_owned())? {
+        if request.max_response_bytes.is_some_and(|limit| chunk.len() > limit.saturating_sub(body.len())) {
+            return Err("响应超过大小限制".to_owned());
+        }
+        body.extend_from_slice(&chunk);
+    }
     Ok(HttpResponseData { ok: status.is_success(), status: status.as_u16(),
         status_text: status.canonical_reason().unwrap_or("").to_owned(), headers, body })
 }

@@ -1,6 +1,6 @@
 # AMLL TTML Tool 插件化路线图
 
-更新：2026-11-14。本文记录当前交付状态、剩余工作和完成条件，不再保留历史阶段流水账或各内置插件的业务说明。宿主能力以源码为准，插件功能、命令、版本和发布记录由插件自身仓库维护。
+更新：2026-11-22。本文记录当前交付状态、剩余工作和完成条件，不再保留历史阶段流水账或各内置插件的业务说明。宿主能力以源码为准，插件功能、命令、版本和发布记录由插件自身仓库维护。
 
 状态分为“已实现”“待联调/验收”“未实现”；配置远端、存在 workflow、类型中声明了接口，都不能单独作为正式交付完成的证据。本次依据当前工作区核对，未提交的测试只代表本地验证，不代表 CI 已通过。
 
@@ -13,16 +13,16 @@
 | 依赖与多商店 | 版本/启用检查、闭包求解、拓扑激活、环检测、批量确认/失败回滚、来源记录、镜像/冲突规则已实现 | 依赖不授予权限；账号资格和远程控制状态尚未接通 |
 | 商店公共目录 | 默认官方源已指向外部 beta catalog；相对 artifact URL、持久化目录、ETag/304、手动刷新、失败保留缓存已实现 | 真实服务和桌面 CORS 联调不等于本地 mock 测试；受限下载尚未接入 |
 | 开发体验 | 独立 toolkit、单文件 ESM、共享 React/Radix、开发目录监听、source map 与热重载失败恢复已实现 | 开发目录不携带字符串表/覆盖资源，相关资源用正式 ZIP 验证 |
-| 业务外置 | 当前 factory lock 包含 11 个锁定插件，宿主消费 ZIP artifact | lock source 仍全部为本地 vendor；其余业务迁移及逐项启停验收继续推进 |
-| 插件 UI | 表单、对话框、侧栏、设置视图、模式、标题栏操作、词编辑器与行/词附加标记已接通 | 通用 Ribbon contribution 渲染、声明式 settings 表单消费仍有缺口 |
+| 业务外置 | 当前 factory lock 包含 12 个锁定插件，宿主消费 ZIP artifact；通知中心已作为 `builtin.notification-center` 出厂插件接入 | lock source 仍全部为本地 vendor；其余业务迁移及逐项启停验收继续推进 |
+| 插件 UI | 表单、对话框、侧栏、设置视图、模式、标题栏操作、通知、词编辑器与行/词附加标记已接通 | 通用 Ribbon contribution 渲染、声明式 settings 表单消费仍有缺口 |
 | 主题与覆盖 | token/CSS/资源校验、全局/插件作用域、预览/应用/恢复、trusted-js 文案/图标覆盖已实现 | 主题包 overrides 尚未注册到运行时；token 消费与制作工具仍需补齐 |
-| 文档 | 开发指南和 Agent 指南已按当前 SDK 全量重写，包含全部 50 个 host 方法与 9 种文档操作的示例/索引 | SDK 参考自动生成、资源制作细节和端到端新人验收仍待完善 |
+| 文档 | 开发指南和 Agent 指南已按当前 SDK 全量重写，包含完整 `TrustedJsHostV0` 方法与 9 种文档操作的示例/索引，并补充通知权限与通知中心规则 | SDK 参考自动生成、资源制作细节和端到端新人验收仍待完善 |
 | 外部仓库与 CI | 插件源码总仓库、独立 toolkit 已配置 GitHub remote；按插件发布和 toolkit 三平台 workflow 已配置 | 本次未核实远端运行、Release 或正式商店发布结果 |
 | MCP、定制业务、API v1 | 保留后续实施计划 | 不作为当前已经开放的能力 |
 
 ### 公开能力基线
 
-当前 `TrustedJsHostV0` 提供 document、selection、project、commands、menus、titleBarActions、ui、views、editor、audio、bpm、segmentation、romanization、formats、storage.kv、network、i18n，以及仅指定提供方可调用的凭据桥。具体签名和示例见 [开发指南](docs/plugin-development-guide.md)，此处不复制方法清单或插件专有命令。
+当前 `TrustedJsHostV0` 提供 document、selection、project、commands、menus、titleBarActions、notificationCenter（提供方专用）、ui（含通知）、views、editor、audio、bpm、segmentation、romanization、formats、storage.kv、network、i18n，以及仅指定提供方可调用的凭据桥。具体签名和示例见 [开发指南](docs/plugin-development-guide.md)，此处不复制方法清单或插件专有命令。
 
 必须保留的实现区别：
 
@@ -114,7 +114,7 @@
 - [ ] 审阅模式：页面壳、FLIP/WAAPI 动画、标题栏组和专用工具栏由受信任视图承接；report/filter/operation-log 等业务逻辑归插件。
 - [ ] 插件文档事务接入审阅 operation log，不依赖旧定制宿主；明确来源、事务粒度与撤销语义。
 - [ ] agents、vocalTags、多语言、songPart 通过插件扩展合同表达；不直接提升为原生全局业务字段，不将声明 capability 当作能力实现。
-- [ ] 通知中心、业务设置页与复杂对话框按已有 view/contribution 能力承接，缺少的公开端口由真实消费者带动。
+- [ ] 业务设置页与复杂对话框按已有 view/contribution 能力承接，缺少的公开端口由真实消费者带动。
 - [ ] 剩余提交、歌词站与 NCM 等网络业务外置，复用宿主凭据和离线策略，不暴露任意带凭据的 URL 代理。
 - [ ] 对需要真实账号的流程补人工及桌面验收；mock 身份和传输测试不代表真实账号操作已验证。
 
@@ -146,7 +146,7 @@
 剩余工作：
 
 - [ ] 核实 SDK、toolkit 与实际插件的远端 workflow/Release 结果，记录 commit/tag/run URL；不再重复要求创建已经配置的远端。
-- [ ] 选择并验收正式 artifact 分发路径。当前 11 项 factory source 全部仍在 `vendor/plugin-store/`；切换 HTTPS source 前验证下载、摘要、离线构建策略和出厂回退，不直接把 Release catalog 当作静态商店入口。
+- [ ] 选择并验收正式 artifact 分发路径。当前 12 项 factory source 全部仍在 `vendor/plugin-store/`；切换 HTTPS source 前验证下载、摘要、离线构建策略和出厂回退，不直接把 Release catalog 当作静态商店入口。
 - [ ] 复核 vendor API/SDK 与目标宿主兼容。v0 tarball 使用相同包版本不保证接口相同；按新接口消费者同步，而不是沿用旧日期的“全部同步”结论。
 - [ ] ZIP 三平台可复现验收：相同输入字节和锁定依赖下验证 Unicode 排序、mtime、语言/时区、ZIP 字节及 catalog SHA-256，记录三个 job 的结果。
 - [ ] Windows 桌面生产包及 macOS/Linux 原生 WebView：Blob、共享 React/Radix、文件选择、IndexedDB、主题 CSS 作用域、安装/卸载与恢复。已有 Windows 开发验收不能替代生产包和其他平台。
@@ -188,12 +188,12 @@
 
 ## 11. 本次核对与验证范围
 
-2026-11-14 核对了当前宿主源码、factory lock、SDK/指南、两个外部仓库的 remote/workflow，以及商店相关测试。运行：
+2026-11-22 核对了当前宿主源码、factory lock、SDK/指南、两个外部仓库的 remote/workflow，以及商店和通知相关测试。运行：
 
 ```sh
-pnpm exec vitest run tests/plugins/store/catalog-client.test.ts tests/plugins/store/store-providers.test.ts
+pnpm exec vitest run tests/plugins/adapters/notifications.test.ts tests/plugins/trusted/trusted-js-host-api.test.ts tests/plugin-sdk-js/mock-trusted-host.test.ts tests/plugins/store/store-providers.test.ts
 ```
 
-结果：2 个测试文件、12 项测试通过，覆盖公共目录地址/相对 artifact 解析及提供者缓存、ETag/304、地址切换等行为。其中 catalog-client 测试和部分 provider 用例来自当前未提交工作区，不能据此标记远端 CI 已通过。
+结果：4 个测试文件、35 项测试通过，覆盖通知适配器与 host/SDK 合同，以及公共目录地址/相对 artifact 解析、提供者缓存、ETag/304、地址切换等行为。该结果只代表本地验证，不能据此标记远端 CI 已通过。
 
 本次未运行全量测试、生产构建、浏览器/原生 WebView 或真实商店/账号操作，也未查询远端 CI/Release。上述项维持待联调/待验收状态，不因路线图更新而自动完成。

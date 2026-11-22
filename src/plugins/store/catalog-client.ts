@@ -1,4 +1,5 @@
 import type { RemotePluginCatalogV0 } from "@amll-ttml-tool/plugin-api";
+import { platformFetch } from "$/platform/network/TauriHttpTransport";
 import { StoreProviderClient } from "./store-providers";
 
 let storage: Storage | undefined;
@@ -16,6 +17,11 @@ export const storeProviderClient = new StoreProviderClient(
 		official: true,
 	},
 	storage,
+	(input, init) =>
+		platformFetch(input, init, {
+			timeoutMs: 15_000,
+			maxResponseBytes: 4 * 1024 * 1024,
+		}),
 );
 let snapshot: RemotePluginCatalogV0 | null = null;
 const rebuild = () => {
