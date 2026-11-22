@@ -22,7 +22,7 @@ export interface TrustedJsPluginEntry {
 	networkDomains?: string[];
 	apiVersion: number;
 	capabilities?: import("@amll-ttml-tool/plugin-api").Capability[];
-	/** Module URL, resolved against and required to stay on the app origin. */
+	/** Source label; remote URLs are never imported directly. */
 	entry: string;
 	/** First-party source label; remote entries still require user consent. */
 	firstParty?: boolean;
@@ -122,8 +122,6 @@ export interface TrustedJsHostHandle<THost> {
 }
 
 export interface TrustedJsLoaderPorts<THost> {
-	/** The application origin; modules resolving anywhere else are refused. */
-	origin: string;
 	importModule(url: string): Promise<unknown>;
 	createScope(pluginId: string): ExtensionScope;
 	/** Builds the plugin's host API over its scope; called once per successful gate pass. */
@@ -153,7 +151,7 @@ export type TrustedJsLoadRejection =
 	| "already-loaded"
 	| "load-cancelled"
 	| "api-version"
-	| "cross-origin"
+	| "artifact-required"
 	| "desktop-disabled"
 	| "user-disabled"
 	| "crash-disabled"
@@ -213,8 +211,8 @@ const resolveModule = <THost>(
 
 /**
  * The single trusted-js load gate. Every path that turns remote or bundled
- * JavaScript into a trusted extension scope goes through load(): same-origin
- * resolution, API version negotiation, the desktop consent gate, honest
+ * JavaScript into a trusted extension scope goes through load(): validated
+ * package bytes, API version negotiation, the desktop consent gate, honest
  * consent, then the crash-marker guarded import/activate. There is no second
  * loader; nothing else may create trusted plugin scopes for remote code.
  *
@@ -330,11 +328,10 @@ export class TrustedJsPluginService<THost> {
 		const bundled = typeof entry.loadModule === "function";
 		let url: string | null = null;
 		if (!bundled) {
-			url = entry.moduleBlob ? null : this.resolveSameOriginUrl(entry.entry);
-			if (url === null && !entry.moduleBlob)
+			if (!entry.moduleBlob)
 				return rejected(
-					"cross-origin",
-					`Plugin ${entry.id} entry does not resolve inside the application origin`,
+					"artifact-required",
+					`Plugin ${entry.id} must be installed from a verified ZIP/JSON package; bare modules are unsupported`,
 				);
 			if (this.ports.isDesktop() && !this.ports.isDesktopTrustEnabled())
 				return rejected(
@@ -599,23 +596,6 @@ export class TrustedJsPluginService<THost> {
 	forget(pluginId: string): void {
 		this.developmentStates.delete(pluginId);
 		this.ports.state.remove(pluginId);
-	}
-
-	private resolveSameOriginUrl(entry: string): string | null {
-		let base: URL;
-		try {
-			base = new URL(this.ports.origin);
-		} catch {
-			return null;
-		}
-		let resolved: URL;
-		try {
-			resolved = new URL(entry, base);
-		} catch {
-			return null;
-		}
-		if (resolved.origin !== base.origin) return null;
-		return resolved.href;
 	}
 
 	private emitChange(): void {

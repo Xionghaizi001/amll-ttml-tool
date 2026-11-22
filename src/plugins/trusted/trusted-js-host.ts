@@ -200,16 +200,14 @@ const isDesktop = (): boolean => Boolean(import.meta.env.TAURI_ENV_PLATFORM);
 export const isDesktopTrustedJsEnabled = (): boolean => true;
 
 /**
- * The shared trusted-js plugin host. Modules are imported straight off the
- * application origin. Same-origin and artifact checks provide deployment
+ * The shared trusted-js plugin host. Installed modules execute from verified
+ * package Blobs. Artifact checks provide deployment
  * consistency, not a sandbox or publisher authentication; admitted code runs
- * with application-level power. Consent, origin checks and crash recovery
+ * with application-level power. Consent, package checks and crash recovery
  * still happen before and around import inside TrustedJsPluginService.
  */
 export const trustedJsPluginService =
 	new TrustedJsPluginService<TrustedJsHostV0>({
-		origin:
-			typeof location === "undefined" ? "http://localhost" : location.origin,
 		importModule: (url) => import(/* @vite-ignore */ url),
 		createScope: (pluginId) =>
 			extensionRegistry.createScope({
@@ -375,11 +373,9 @@ const loadPlanItem = async (item: TrustedJsLoadPlanItem): Promise<void> => {
 
 /**
  * Startup: factory plugins load immediately so bundled features never wait
- * on the network, then the same-origin static catalog (the store thin slice)
- * is consulted — newer first-party versions shadow their factory copies and
- * remote-only trusted-js entries load. A missing or unreachable catalog is
- * silence, not an error. Theme shelf entries are handled by the store
- * UI, not at startup.
+ * on the network, then restored installed packages can shadow factory copies.
+ * Catalogs only advertise updates; downloading and consent happen at install.
+ * Theme shelf entries are handled by the store UI, not at startup.
  */
 export async function initializeTrustedJsPlugins(): Promise<void> {
 	try {
@@ -425,13 +421,6 @@ export async function getTrustedJsUpdateStates(options?: {
 	return updates;
 }
 
-/** Store page action: clear the factory pin and load the newer remote copy. */
-export async function applyTrustedJsUpdate(pluginId: string): Promise<void> {
-	installedTrustedJsService.discardDevelopment(pluginId);
-	setPinnedToFactory(pluginId, false);
-	await reloadTrustedJsPlugin(pluginId);
-}
-
 /**
  * Store page action ("uninstall the update"): pin the factory copy so the
  * catalog stops shadowing it, then swap the live instance back.
@@ -467,5 +456,5 @@ export async function reloadTrustedJsPlugin(pluginId: string): Promise<void> {
 		await loadPlanItem(item);
 		return;
 	}
-	// Not in the plan (e.g. remote-only entry no longer listed): nothing to load.
+	// No installed or factory package: nothing to load.
 }

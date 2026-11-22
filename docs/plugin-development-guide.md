@@ -585,3 +585,7 @@ background 的 kind 为 solid/gradient/none；surfaces 还支持 image 和 scrim
 示例测试可使用 SDK 的 `@amll-ttml-tool/plugin-sdk-js/testing` 导出的 `MockTrustedJsHost` 与 `createTrustedJsHostUnderTest`；API 的 `runHostContractTests` 位于 `@amll-ttml-tool/plugin-api/testing`。这些是测试工具，不是运行时 host 方法；mock 不能证明真实 DOM、持久化或网络可用。
 
 发布保持 ZIP 字节和 catalog SHA-256 一致；复制整个发布目录，不修改产物内容。不要把开发 source map、凭据、用户文档或未声明文件打入包。外部插件的发布、版本和专有命令由其自身仓库维护。
+
+所有远程目录条目（含官方源）必须携带 64 位小写十六进制 `sha256`。宿主在解包、授权和持久化前校验下载包的实际字节，并核对包的 id、version、API version 与目录一致。旧的无摘要目录和缓存不再接受；失效缓存不携带旧 ETag 发起刷新，刷新失败保留已有有效目录与安装。
+
+远程执行仅支持经安装的 ZIP/JSON 包。官方 beta 源的 artifact 相对 URL 按其 catalog 地址解析，通过匿名网络传输获取；同源 `public/plugins/catalog.json` 可作为显式配置的目录源，规则相同。旧同源裸 ESM 和外部裸 ESM 均不再加载；已有裸模块授权也不能绕过安装。把旧模块打成单入口包并发布摘要后，用户须重新安装授权。目录刷新仅更新可用版本信息，启动、重新启用及离线恢复执行已安装并验证的本地 Blob；新目录不能直接替换执行字节。开发目录仍使用明确的会话授权合同。

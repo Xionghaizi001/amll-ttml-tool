@@ -927,7 +927,7 @@ export const REMOTE_PLUGIN_CATALOG_SCHEMA = {
 			maxItems: 256,
 			items: {
 				type: "object",
-				required: ["id", "name", "version", "channel", "apiVersion", "entry"],
+				required: ["id", "name", "version", "channel", "apiVersion", "entry", "sha256"],
 				properties: {
 					id: baseManifestProperties.id,
 					name: baseManifestProperties.name,

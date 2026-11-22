@@ -5,8 +5,8 @@ import type { TrustedJsPluginEntry } from "./trusted-js-service";
 
 /**
  * Pure resolution of which trusted-js modules to load: factory (bundled)
- * copies vs. remote catalog entries. Implements the factory-copy principle —
- * a catalog entry with the same id and a strictly newer semver shadows the
+ * copies vs. installed packages. Implements the factory-copy principle —
+ * an installed package with the same id and a strictly newer semver shadows the
  * factory copy; a user pin ("uninstall the update") keeps the factory copy
  * regardless. Remote candidates are dropped entirely on desktop while the
  * desktop trusted-js gate is off, so the executor never tears down a working
@@ -85,14 +85,10 @@ export const resolveTrustedJsLoadPlan = (
 	}
 
 	const plan: TrustedJsLoadPlanItem[] = [];
+	// Catalogs advertise updates; only installed, verified packages can execute.
 	const executableById = new Map(
-		[...remoteById].filter(([, entry]) => !/\.(zip|json)$/i.test(entry.entry)),
+		(input.installed ?? []).map((entry) => [entry.id, entry]),
 	);
-	for (const entry of input.installed ?? []) {
-		const other = executableById.get(entry.id);
-		if (!other || !isNewerVersion(other.version, entry.version))
-			executableById.set(entry.id, entry);
-	}
 	const updates: TrustedJsFactoryUpdateState[] = [];
 	const factoryIds = new Set<string>();
 	for (const factory of input.factory) {

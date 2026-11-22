@@ -8,14 +8,12 @@ import type {
 
 /**
  * Trust-boundary validation for a remote plugin catalog document. Both
- * distribution channels (trusted-js modules and packaged plugins/themes)
- * share this one schema; the store client and the same-origin static slice
- * parse through this single entry.
+ * distribution channels (packaged trusted-js plugins and themes) share this
+ * schema; all providers and restored caches parse through this single entry.
  *
  * Beyond the schema, this rejects duplicate plugin ids and dot segments in
- * entry paths. The path is later resolved against the application origin and
- * re-checked for same-origin by the loader — this parser only guarantees the
- * catalog cannot even express a cross-origin or scheme-carrying URL.
+ * entry paths. Artifact paths are resolved against the provider catalog
+ * directory; catalogs cannot substitute an absolute artifact URL.
  */
 export function parseRemotePluginCatalog(
 	input: unknown,

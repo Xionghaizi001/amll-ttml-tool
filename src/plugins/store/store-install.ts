@@ -23,9 +23,7 @@ import {
  * container stripping → the existing semantic install gate of the matching
  * tier. Trusted-js source is handed — unevaluated — to the injected `installTrustedJsPackage`
  * port, which must run `parseTrustedJsPackage`, consent and persistence
- * before the single `TrustedJsPluginService.load()` gate. Same-origin
- * catalog entries that point at a bare ES module keep using the loader's
- * import path (`applyTrustedJsUpdate`), not this pipeline.
+ * before the single `TrustedJsPluginService.load()` gate.
  */
 
 export type StoreInstallOutcome =
@@ -33,7 +31,7 @@ export type StoreInstallOutcome =
 	| { ok: false; cancelled?: boolean; message?: string };
 
 export interface StoreArtifactInstallPorts {
-	/** Fetches a same-origin catalog-relative artifact path. */
+	/** Fetches the artifact resolved against its provider catalog directory. */
 	fetchArtifact(path: string): Promise<Uint8Array>;
 	digestSha256(bytes: Uint8Array): Promise<string>;
 	/** The awaited theme package install gate (themeService.installThemePackage). */
@@ -71,6 +69,8 @@ export const installStoreArtifact = async (
 			ok: false,
 			message: "trusted-js installation is unavailable on this host",
 		};
+	if (typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256))
+		return { ok: false, message: "artifact requires a valid SHA-256 digest" };
 	let bytes: Uint8Array;
 	try {
 		bytes = await ports.fetchArtifact(entry.entry);
@@ -82,7 +82,7 @@ export const installStoreArtifact = async (
 			)}`,
 		};
 	}
-	if (entry.sha256 !== undefined) {
+	try {
 		// Content-addressing red line: the catalog names the exact bytes it
 		// distributes; anything else is rejected before any parsing runs.
 		const digest = (await ports.digestSha256(bytes)).toLowerCase();
@@ -91,6 +91,8 @@ export const installStoreArtifact = async (
 				ok: false,
 				message: `artifact content hash mismatch for ${entry.id}`,
 			};
+	} catch (error) {
+		return { ok: false, message: `artifact verification failed: ${String(error)}` };
 	}
 	const unpacked = unpackPluginContainer(bytes);
 	if (!unpacked.ok) return { ok: false, message: unpacked.message };

@@ -52,7 +52,6 @@ import { extensionRegistry } from "$/plugins/adapters/extension-host";
 import { installedDependencyNodes } from "$/plugins/trusted/dependency-context";
 import type { ProviderCatalogEntry } from "$/plugins/store/store-providers";
 import { FACTORY_TRUSTED_JS_PLUGINS } from "$/plugins/trusted/factory-plugins";
-import { reloadTrustedJsPlugin } from "$/plugins/trusted/trusted-js-host";
 import { installLocalPluginFile } from "$/plugins/ui/local-package-install";
 import { localizeText } from "$/plugins/ui/localize";
 import { pluginStoreSectionAtom } from "$/states/dialogs";
@@ -84,7 +83,7 @@ interface CatalogEntryRowProps {
 	onToggle?: () => void;
 	trustedLive?: { version: string; bundled: boolean };
 	busy: boolean;
-	onAction(action: "install" | "load"): void;
+	onAction(): void;
 }
 
 const CatalogEntryRow = ({
@@ -111,14 +110,7 @@ const CatalogEntryRow = ({
 				variant="soft"
 				color={installed ? "gray" : undefined}
 				disabled={busy || installed || Boolean(entry.blockedReason)}
-				onClick={() =>
-					onAction(
-						entry.channel === "trusted-js" &&
-							!/\.(zip|json)$/i.test(entry.entry)
-							? "load"
-							: "install",
-					)
-				}
+				onClick={onAction}
 			>
 				{!installed && <CloudArrowDown24Regular width="1em" height="1em" />}
 				{installed
@@ -864,23 +856,19 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 																			: undefined
 																	}
 																	busy={busy !== null}
-																	onAction={(action) =>
+																	onAction={() =>
 																		void run(entry.id, async () => {
-																			if (action === "load")
-																				await reloadTrustedJsPlugin(entry.id);
-																			else {
-																				const result =
-																					await installStoreEntry(entry);
-																				if (result.ok)
-																					toast.success(
-																						t(
-																							"pluginStore.installSuccess",
-																							"已安装",
-																						),
-																					);
-																				else if (!result.cancelled)
-																					toast.error(result.message);
-																			}
+																			const result =
+																				await installStoreEntry(entry);
+																			if (result.ok)
+																				toast.success(
+																					t(
+																						"pluginStore.installSuccess",
+																						"已安装",
+																					),
+																				);
+																			else if (!result.cancelled)
+																				toast.error(result.message);
 																			await refresh();
 																		})
 																	}

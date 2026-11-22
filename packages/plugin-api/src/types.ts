@@ -377,9 +377,8 @@ export type RemotePluginPlatformV0 = "web" | "desktop";
  * One shelf entry of the remote plugin catalog. The same catalog document
  * serves every distribution channel (trusted-js modules,
  * theme packages) so the store never needs a second manifest protocol.
- * `entry` is a same-origin relative path — the loader refuses any URL that
- * resolves outside the application origin, and the platforms filter is an
- * operational knob, never a security boundary.
+ * `entry` is relative to the provider catalog directory. The platforms
+ * filter is an operational knob, never a security boundary.
  */
 export interface RemotePluginCatalogEntryV0 {
 	id: string;
@@ -397,7 +396,7 @@ export interface RemotePluginCatalogEntryV0 {
 	/** Artifact path relative to the provider catalog directory. */
 	entry: string;
 	/** Hex sha-256 of the artifact — the content-addressing red line for immutable delivery. */
-	sha256?: string;
+	sha256: string;
 	platforms?: RemotePluginPlatformV0[];
 	minAppVersion?: string;
 	/**

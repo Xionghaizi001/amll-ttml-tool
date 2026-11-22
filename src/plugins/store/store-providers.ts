@@ -212,11 +212,8 @@ export class StoreProviderClient {
 		for (const entry of entries) {
 			if (!entry.provider.official && factoryIds.has(entry.id))
 				entry.blockedReason = "第三方提供者不能覆盖出厂插件";
-			else if (
-				!entry.provider.official &&
-				(!entry.sha256 || !/\.(zip|json)$/i.test(entry.entry))
-			)
-				entry.blockedReason = "第三方插件必须提供带 SHA-256 的 ZIP/JSON 包";
+			else if (!/\.(zip|json)$/i.test(entry.entry))
+				entry.blockedReason = "远程插件必须提供带 SHA-256 的 ZIP/JSON 包";
 			const winner = winners.get(entry.id);
 			if (!winner) {
 				winners.set(entry.id, entry);

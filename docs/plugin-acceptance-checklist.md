@@ -51,3 +51,13 @@ LRCLIB 已迁出；其余业务调用者、认证业务端口与真实服务/COR
 - 主题 assets：验证 JSON base64 与 ZIP 原始二进制两种输入、MIME/名称/数量/体积限制、缺失引用和未声明文件拒绝；token/CSS 的 asset 引用可在应用后解析。
 - trusted-js：额外 assets 字段、非入口二进制文件应被拒绝；strings/overrides 保持 resources 布局。检查宿主、toolkit vendor 和插件 vendor 使用兼容 schema。
 - 上述为验收项目，不代表本次文档补充已重新执行全部运行测试；toolkit 主题 assets 自动收集仍未实现。
+
+### 远程完整性与生命周期收口（2026-11-23）
+
+本次自动回归直接读取当前 factory lock 的全部 12 个 ZIP，校验摘要和包，再经真实 loader/宿主执行卸载与恢复：命令、全部 contribution、打开的插件对话框撤回，激活时注册的订阅/预测器释放，KV 保留，重新启用恢复注册与数据。时间平移和行时间同步在途表单取消后不提交文档；分词在途结果在卸载后拒绝；旧分词界面的 setConfig 调用也拒绝修改宿主。通知中心验证的是底层卸载合同，管理 UI 的必需插件禁用保护保留。
+
+目录/安装/加载回归覆盖：官方与第三方必填合法 SHA-256、错误摘要和 crypto 失败、包 id/version/API version 不符、下载流中断、无摘要旧缓存清除 ETag、失效新目录保留有效缓存、旧缓存/新目录不替换已安装执行包、离线恢复、已授权裸模块拒绝、授权期间代码改变仍执行原 Blob、更改代码重新授权、缓存代码篡改拒绝、安装/更新失败恢复旧包/授权/KV/运行实例，以及补偿失败报告。
+
+复现：`pnpm test`、`pnpm exec tsc -b`、`pnpm lint:boundaries`、`pnpm build`。构建检查生成目录与 12 个锁定 artifact 的一致性；不代表真实 beta 服务或原生 WebView 已通过。完整性与旧裸 ESM 的迁移规则见开发指南“验证与发布”。
+
+本次未重跑 React useEffect 的浏览器挂载与交互验收，也未进行真实 beta/CORS、原生 WebView、macOS/Linux 或桌面生产包验收；上述历史记录保持原有范围。商店“部分内置插件禁用后需刷新页面才能完全生效”的提示保留，不能用通用 loader 资源测试证明所有浏览器副作用均已即时撤销。
