@@ -56,6 +56,10 @@ export class CommandRegistry {
 		};
 	}
 
+	sourceOf(id: string): CommandSource | undefined {
+		return this.commands.get(id)?.source;
+	}
+
 	get(id: string): RegisteredCommand | undefined {
 		const command = this.commands.get(id);
 		if (!command) return undefined;

@@ -378,8 +378,7 @@ export class PluginInstallationService {
 						(state.activeThemeIds ?? [state.activeThemeId]).includes(
 							theme.id,
 						) &&
-						!state.safeMode &&
-						!theme.disabledByDependency,
+						!state.safeMode,
 					theme: {
 						scope: theme.scope,
 						disabledByDependency: theme.disabledByDependency,

@@ -1,5 +1,6 @@
 import { PLUGIN_API_VERSION } from "@amll-ttml-tool/plugin-api";
 import type { ExtensionScope } from "$/kernel/extensions";
+import { dependencyOrder, type DependencyNode } from "./dependencies";
 
 /** Consecutive failed loads/activations before a plugin stays disabled. */
 export const TRUSTED_JS_CRASH_AUTO_DISABLE_THRESHOLD = 3;
@@ -9,13 +10,11 @@ export const TRUSTED_JS_CRASH_AUTO_DISABLE_THRESHOLD = 3;
  * subset of RemotePluginCatalogEntryV0 so bundled (factory) plugins and the
  * remote catalog feed the same gate.
  */
-export interface TrustedJsPluginEntry {
+export interface TrustedJsPluginEntry extends DependencyNode {
 	/** Embedded PNG icon; no remote fetch. */
 	icon?: string;
 	contributes?: import("@amll-ttml-tool/plugin-api").FunctionContributions;
-	id: string;
 	name: string;
-	version: string;
 	description?: string;
 	author?: string;
 	homepage?: string;
@@ -40,7 +39,6 @@ export interface TrustedJsPluginEntry {
 	beforeImport?: () => Promise<void>;
 	/** Development consent and crash accounting stay in this session. */
 	development?: boolean;
-	dependencies?: import("@amll-ttml-tool/plugin-api").PluginDependencyV0[];
 	/** Merged `contributes.strings` table (`resolvePluginStrings`) for `host.i18n`. */
 	strings?: Record<string, import("@amll-ttml-tool/plugin-api").LocalizedText>;
 	overrides?: import("@amll-ttml-tool/plugin-api").PluginOverrideV0[];
@@ -132,7 +130,7 @@ export interface TrustedJsLoaderPorts<THost> {
 		strings?: TrustedJsPluginEntry["strings"];
 		capabilities?: TrustedJsPluginEntry["capabilities"];
 		development?: boolean;
-	}): TrustedJsHostHandle<THost>;
+	}, entry: TrustedJsPluginEntry): TrustedJsHostHandle<THost>;
 	requestConsent(request: TrustedJsConsentRequest): Promise<boolean>;
 	state: TrustedJsStatePort;
 	isDesktop(): boolean;
@@ -227,6 +225,7 @@ export class TrustedJsPluginService<THost> {
 		string,
 		{ abort: AbortController; cancelled: boolean }
 	>();
+	private readonly waitingForDependencies = new Map<string, TrustedJsPluginEntry>();
 	private readonly listeners = new Set<() => void>();
 	private startupStable = false;
 	private lastEnabledAt = 0;
@@ -266,7 +265,7 @@ export class TrustedJsPluginService<THost> {
 
 	/** Host transaction snapshot: restore state and the prior live instance, not KV. */
 	checkpoint(pluginId: string): () => Promise<void> {
-		const current = this.getEntry(pluginId);
+		const current = this.getEntry(pluginId) ?? this.waitingForDependencies.get(pluginId);
 		// Installation hooks belong to a single attempt, never replay them on rollback.
 		const entry = current ? { ...current, beforeImport: undefined } : undefined;
 		const state = this.ports.state.get(pluginId);
@@ -281,7 +280,8 @@ export class TrustedJsPluginService<THost> {
 			else this.developmentStates.delete(pluginId);
 			if (entry) {
 				const result = await this.load(entry);
-				if (!result.ok) throw new Error(`Restore ${pluginId}: ${result.message}`);
+				if (!result.ok && result.reason !== "missing-dependency")
+					throw new Error(`Restore ${pluginId}: ${result.message}`);
 			}
 			this.emitChange();
 		};
@@ -298,6 +298,7 @@ export class TrustedJsPluginService<THost> {
 				"already-loaded",
 				`Plugin ${entry.id} is already loaded or loading`,
 			);
+		this.waitingForDependencies.delete(entry.id);
 		const abort = new AbortController();
 		const operation = { abort, cancelled: false };
 		this.loading.set(entry.id, operation);
@@ -323,8 +324,11 @@ export class TrustedJsPluginService<THost> {
 				`Plugin ${entry.id} targets api version ${entry.apiVersion}, host supports ${PLUGIN_API_VERSION}`,
 			);
 		const dependencyError = this.ports.checkDependencies?.(entry);
-		if (dependencyError)
+		if (dependencyError) {
+			if (!entry.beforeImport && !this.ports.state.get(entry.id)?.disabled)
+				this.waitForDependencies(entry);
 			return rejected("missing-dependency", dependencyError);
+		}
 		const bundled = typeof entry.loadModule === "function";
 		let url: string | null = null;
 		if (!bundled) {
@@ -443,7 +447,7 @@ export class TrustedJsPluginService<THost> {
 				strings: entry.strings,
 				capabilities: entry.capabilities,
 				development: entry.development,
-			});
+			}, entry);
 			const cleanup = await module.activate({
 				pluginId: entry.id,
 				host: hostHandle.host,
@@ -515,6 +519,7 @@ export class TrustedJsPluginService<THost> {
 	}
 
 	async unload(pluginId: string): Promise<void> {
+		this.waitingForDependencies.delete(pluginId);
 		const loading = this.loading.get(pluginId);
 		if (loading) {
 			loading.cancelled = true;
@@ -553,9 +558,26 @@ export class TrustedJsPluginService<THost> {
 			await this.unload(pluginId);
 	}
 
-	markMissingDependency(pluginId: string): void {
-		const state = this.ports.state.get(pluginId) ?? { crashes: 0, pending: false };
-		this.ports.state.set(pluginId, { ...state, disabled: true, disabledReason: "missingDependency" });
+	waitForDependencies(entry: TrustedJsPluginEntry): void {
+		this.waitingForDependencies.set(entry.id, { ...entry, beforeImport: undefined });
+	}
+
+	async refreshDependencies(): Promise<void> {
+		const check = this.ports.checkDependencies;
+		if (!check) return;
+		for (const { entry } of this.instances.values()) {
+			if (!entry.dependencies?.length || !check(entry)) continue;
+			await this.unload(entry.id);
+			if (!this.instances.has(entry.id) && !this.loading.has(entry.id) && !this.ports.state.get(entry.id)?.disabled)
+				this.waitForDependencies(entry);
+		}
+
+		for (const entry of dependencyOrder([...this.waitingForDependencies.values()])) {
+			if (this.waitingForDependencies.get(entry.id) !== entry || this.loading.has(entry.id) || check(entry)) continue;
+			const result = await this.load(entry);
+			if (!result.ok && result.reason !== "consent-declined")
+				this.ports.warn?.(`[trusted-js] ${entry.id} not loaded (${result.reason}): ${result.message}`);
+		}
 	}
 
 	/** User toggle; disabling also unloads a live instance. */

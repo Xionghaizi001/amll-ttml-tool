@@ -3,6 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AlertDialog, Button, Flex } from "@radix-ui/themes";
 import {
 	installedTrustedJsService,
+	scheduleDependencyRefresh,
 	trustedJsPluginService,
 } from "../trusted/trusted-js-host";
 import { useTranslation } from "react-i18next";
@@ -33,6 +34,7 @@ export const ThemeHost = () => {
 		const disposers = [
 			installedTrustedJsService.subscribe(refresh),
 			trustedJsPluginService.subscribe(refresh),
+			themeService.subscribe(scheduleDependencyRefresh),
 		];
 		return () => {
 			for (const dispose of disposers) dispose();

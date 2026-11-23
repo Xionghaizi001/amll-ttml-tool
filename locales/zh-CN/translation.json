@@ -501,6 +501,11 @@
 		}
 	},
 	"pluginStore": {
+		"dependencyUnavailable": "依赖不可用：{name}（{version}）",
+		"dependencyOpenInstalled": "打开插件管理",
+		"dependencyOpenStore": "打开插件商店",
+		"dependencySearch": "查找依赖插件 {id}",
+		"dependencyNotInCatalog": "商店中未找到此插件。",
 		"author": "作者",
 		"factoryDisableReloadHint": "部分内置插件禁用后需刷新页面才能完全生效",
 		"overriddenBy": "已被 {name} 覆盖",

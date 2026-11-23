@@ -101,7 +101,7 @@ flowchart LR
 
 ### 插件依赖 v0
 
-公开类型、JSON Schema、manifest 语义校验、安装闭包、版本求解、拓扑激活与运行时依赖检查均已实现；级联启停状态仍由统一管理器继续细化。
+公开类型、JSON Schema、manifest 语义校验、安装闭包、版本求解、拓扑激活与运行时依赖检查共用同一份依赖声明。
 
 function（含 builtin/trusted-js）与 theme 共用 `PluginManifestBase.dependencies?: PluginDependencyV0[]`：
 
@@ -119,9 +119,12 @@ function（含 builtin/trusted-js）与 theme 共用 `PluginManifestBase.depende
 - `version` 为 1–256 字符的非空 node-semver 7 range，使用默认严格模式（`loose: false`）；支持精确版本、`^`、`~`、比较器组合、通配符、连字符区间与 `||`。空白字符串、tag、URL 与非法 range 拒绝；合法但无可满足版本的范围由后续求解报告。匹配沿用默认 `includePrerelease: false`，预发布版本须由对应版本元组的预发布比较器显式纳入；build metadata 不影响版本优先级。
 - Schema 负责结构、id 格式与数量/长度；`parseManifest` / `parseManifestSchema` 额外校验 range、自依赖和重复 id。trusted-js 与 theme 包解析器复用同一校验，不能仅凭 JSON Schema 判断语义有效。`plugin-api` 显式依赖纯 JavaScript 的 `semver` 包并列入边界白名单，统一 range 语法，仍不依赖宿主或浏览器 API。
 
-后续运行时须遵循的协议语义：必需依赖要求目标已安装（含 factory）、已启用且版本匹配；可选依赖缺失、禁用或版本不匹配时不阻止依赖者，也不触发自动安装、启用或升级。可选目标可用时参与激活排序；依赖图由必需边与可用的可选边组成，须无环。可选目标失效不触发依赖禁用级联。数组排列不决定激活顺序；安装和每次启用均须重新解析。
+必需依赖要求目标已安装（含 factory）、已启用、已就绪且版本匹配。插件可在 manifest 中声明 `dependencyFailureMode`。
 
-依赖只表达存在、版本范围与激活顺序，不提供跨插件模块导入、命令调用或共享对象，不传递 capability、consent 或权限。跨插件调用需要另行定义 capability；主题与功能包互斥规则不变。旧宿主可能拒绝此新增字段，v0 插件发布须与宿主/API 工具链协调升级。
+- `"block"`（拒绝运行，默认）：管理器保留启用状态并列出不可用的依赖。依赖满足后宿主自动尝试激活。
+- `"partial"`（拒绝部分功能）：插件可激活，在线安装时由用户按需补齐依赖。调用不可用的依赖命令时，`host.commands.execute` 拒绝该调用。目标未安装或版本不匹配时，宿主提供商店入口。目标已安装但未就绪时，宿主提供已安装列表入口。
+
+可选依赖始终允许激活，仅在目标可用时参与排序。依赖图由必需边与可用的可选边组成，须无环。数组排列不决定激活顺序。依赖声明不传递 capability、consent 或权限，也不提供跨插件模块导入或共享对象。
 
 ## 5. 分层与依赖边界
 

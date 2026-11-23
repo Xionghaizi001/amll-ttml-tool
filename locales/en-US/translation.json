@@ -501,6 +501,11 @@
 		}
 	},
 	"pluginStore": {
+		"dependencyUnavailable": "Dependency unavailable: {name} ({version})",
+		"dependencyOpenInstalled": "Open plugin manager",
+		"dependencyOpenStore": "Open plugin store",
+		"dependencySearch": "Find dependency {id}",
+		"dependencyNotInCatalog": "This plugin was not found in the store.",
 		"author": "Author",
 		"factoryDisableReloadHint": "Some built-in plugins take full effect only after the page is reloaded",
 		"overriddenBy": "Overridden by {name}",

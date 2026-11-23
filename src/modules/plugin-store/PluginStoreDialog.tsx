@@ -49,12 +49,12 @@ import {
 	pluginInstallationService,
 } from "$/plugins/store/store-host";
 import { extensionRegistry } from "$/plugins/adapters/extension-host";
-import { installedDependencyNodes } from "$/plugins/trusted/dependency-context";
+import { getUnavailableDependencies, installedDependencyNodes } from "$/plugins/trusted/dependency-context";
 import type { ProviderCatalogEntry } from "$/plugins/store/store-providers";
 import { FACTORY_TRUSTED_JS_PLUGINS } from "$/plugins/trusted/factory-plugins";
 import { installLocalPluginFile } from "$/plugins/ui/local-package-install";
 import { localizeText } from "$/plugins/ui/localize";
-import { pluginStoreSectionAtom } from "$/states/dialogs";
+import { pluginStoreDependencyAtom, pluginStoreSectionAtom } from "$/states/dialogs";
 import { PluginCard, PluginCardGroup } from "./PluginCard";
 import cardStyles from "./PluginCard.module.css";
 import { compareSortKeys, type SortField, type SortKey } from "./sort";
@@ -221,6 +221,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 	const [providerName, setProviderName] = useState("");
 	const [providerUrl, setProviderUrl] = useState("");
 	const [requestedSection, setSection] = useAtom(pluginStoreSectionAtom);
+	const [dependencyId, setDependencyId] = useAtom(pluginStoreDependencyAtom);
 	// Fixed title order, independent of the list sort controls.
 	const settingsPages = usePluginSettingsViews()
 		.filter((view) => view.settingsPlacement !== "root")
@@ -235,10 +236,12 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 		activePage || HOST_SECTIONS.includes(requestedSection)
 			? requestedSection
 			: "available";
-	const [kind, setKind] = useState("all");
+	const [kindFilter, setKind] = useState("all");
+	const kind = dependencyId ? "all" : kindFilter;
 	const [sortField, setSortField] = useState<SortField>("name");
 	const [sortDescending, setSortDescending] = useState(false);
-	const [location, setLocation] = useState("online");
+	const [locationFilter, setLocation] = useState("online");
+	const location = dependencyId ? "online" : locationFilter;
 	const [catalog, setCatalog] = useState<RemotePluginCatalogV0 | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
@@ -346,6 +349,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 					entry.platforms.includes(
 						import.meta.env.TAURI_ENV_PLATFORM ? "desktop" : "web",
 					)) &&
+				(!dependencyId || entry.id === dependencyId) &&
 				(kind === "all" ||
 					entry.channel === (kind === "theme" ? "theme" : "trusted-js")),
 		)
@@ -407,24 +411,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 	);
 	const nameOf = (id: string) =>
 		installations.find((candidate) => candidate.id === id)?.name ?? id;
-	// First disabled required dependency, followed transitively.
 	const dependencyNodes = installedDependencyNodes();
-	const disabledDependency = (
-		id: string,
-		seen = new Set<string>(),
-	): string | undefined => {
-		seen.add(id);
-		const node = dependencyNodes.find((candidate) => candidate.id === id);
-		for (const dependency of node?.dependencies ?? []) {
-			if (dependency.optional || seen.has(dependency.id)) continue;
-			const target = dependencyNodes.find(
-				(candidate) => candidate.id === dependency.id,
-			);
-			if (target && !target.enabled) return dependency.id;
-			const nested = disabledDependency(dependency.id, seen);
-			if (nested) return nested;
-		}
-	};
 	const isFactory = (item: (typeof installations)[number]) =>
 		item.source === "builtin" || Boolean(item.trustedJs?.hasFactory);
 	const groupedRows = (items: typeof installations) =>
@@ -452,14 +439,16 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 			const removable =
 				item.source !== "builtin" || Boolean(trusted?.hasInstalledPackage);
 			const overrides = item.kind === "function" ? overriddenBy(item.id) : [];
-			const blockedBy =
-				item.theme?.disabledByDependency ?? disabledDependency(item.id);
+			const node = dependencyNodes.find(({ id }) => id === item.id);
+			const unavailable = node ? getUnavailableDependencies(node, dependencyNodes) : [];
+			const partial = node?.dependencyFailureMode === "partial";
+			const blocked = !partial && (unavailable.length > 0 || Boolean(item.theme?.disabledByDependency));
 			return (
 				<PluginCard
 					title={item.name}
 					version={item.version}
 					key={`${item.kind}:${item.id}`}
-					dimmed={!item.enabled || blockedBy !== undefined}
+					dimmed={!item.enabled || blocked}
 					icon={
 						item.icon ? (
 							<img src={item.icon} alt="" width={24} height={24} />
@@ -481,17 +470,21 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 									{item.theme.scope === "global" ? "全局" : item.theme.scope}
 								</Badge>
 							)}
-							{!item.enabled && !trusted && !blockedBy && (
+							{!item.enabled && !trusted && (
 								<Badge color="gray">
 									{t("pluginStore.status.disabled", "已禁用")}
 								</Badge>
 							)}
-							{blockedBy && (
-								<Badge color="red">
-									{t("pluginStore.dependencyDisabled", "依赖不可用：{name}", {
-										name: nameOf(blockedBy),
+							{unavailable.map(({ id, version }) => (
+								<Badge key={id} color={partial ? "amber" : "red"}>
+									{t("pluginStore.dependencyUnavailable", "依赖不可用：{name}（{version}）", {
+										name: nameOf(id),
+										version,
 									})}
 								</Badge>
+							))}
+							{unavailable.length === 0 && item.theme?.disabledByDependency && (
+								<Badge color="red">{item.theme.disabledByDependency}</Badge>
 							)}
 							{overrides.map((source) => (
 								<Badge key={source.id} color="blue">
@@ -743,8 +736,19 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 
 						{section === "available" && (
 							<>
+								{dependencyId && (
+									<Flex align="center" gap="3" wrap="wrap">
+										<Text size="2">
+											{t("pluginStore.dependencySearch", "查找依赖插件 {id}", { id: dependencyId })}
+										</Text>
+										<Button size="1" variant="soft" onClick={() => setDependencyId(null)}>
+											{t("pluginStore.all", "全部")}
+										</Button>
+									</Flex>
+								)}
 								<Flex justify="between" align="center" gap="3" wrap="wrap">
 									<SegmentedControl.Root
+										disabled={Boolean(dependencyId)}
 										value={kind}
 										onValueChange={setKind}
 										aria-label={t("pluginStore.filterKind", "扩展类型")}
@@ -760,6 +764,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 										</SegmentedControl.Item>
 									</SegmentedControl.Root>
 									<SegmentedControl.Root
+										disabled={Boolean(dependencyId)}
 										value={location}
 										onValueChange={setLocation}
 										aria-label={t("pluginStore.filterLocation", "扩展来源")}
@@ -796,6 +801,11 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 													"pluginStore.unavailable",
 													"商店目前不可用（离线或清单未发布）。这不影响编辑器和随应用附带的出厂插件。",
 												)}
+											</Text>
+										)}
+										{dependencyId && catalog && !loading && entries.length === 0 && (
+											<Text size="2" color="gray">
+												{t("pluginStore.dependencyNotInCatalog", "商店中未找到此插件。")}
 											</Text>
 										)}
 										{(

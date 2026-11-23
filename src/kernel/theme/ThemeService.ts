@@ -98,7 +98,7 @@ export class ThemeService {
 			next.get(conflict.scope)?.id === conflict.nextId &&
 			this.themes.has(conflict.previousId)
 		) {
-			this.assertDependencies(conflict.previousId);
+			this.assertSelectable(conflict.previousId);
 			next.set(conflict.scope, {
 				id: conflict.previousId,
 				appliedAt: Date.now(),
@@ -314,7 +314,7 @@ export class ThemeService {
 				appearance: pkg.manifest.appearance,
 				scope: this.scopeOf(pkg.manifest.id),
 				disabledByDependency:
-					this.ports.checkDependencies?.(pkg.manifest, false) ?? undefined,
+					this.ports.checkDependencies?.(pkg.manifest) ?? undefined,
 				source,
 				store,
 				installedAt,
@@ -331,13 +331,13 @@ export class ThemeService {
 		}));
 	}
 
-	private assertDependencies(id: string) {
+	private assertSelectable(id: string) {
 		const theme = this.themes.get(id);
 		if (!theme) throw new Error(`Unknown theme ${id}`);
-		const parsed = this.validateTargetParts(theme.pkg);
+		const parsed = this.validateTargetParts(theme.pkg, true);
 		if (!parsed.ok)
 			throw new Error(parsed.issues.map((issue) => issue.message).join("; "));
-		const error = this.ports.checkDependencies?.(theme.pkg.manifest, true);
+		const error = this.ports.checkDependencyGraph?.(theme.pkg.manifest);
 		if (error) throw new Error(error);
 	}
 
@@ -412,9 +412,7 @@ export class ThemeService {
 	}
 
 	applyTheme(id: string | null): void {
-		if (id !== null) this.assertDependencies(id);
-		if (id !== null && !this.themes.has(id))
-			throw new Error(`Unknown theme ${id}`);
+		if (id !== null) this.assertSelectable(id);
 		const next = new Map(this.active);
 		const scope = id === null ? "global" : this.scopeOf(id);
 		const previous = next.get(scope);
@@ -439,8 +437,7 @@ export class ThemeService {
 
 	/** Applies a theme without persisting it; cancelPreview() reverts. */
 	previewTheme(id: string): void {
-		this.assertDependencies(id);
-		if (!this.themes.has(id)) throw new Error(`Unknown theme ${id}`);
+		this.assertSelectable(id);
 		this.previewThemeId = id;
 		this.render();
 	}
@@ -547,26 +544,22 @@ export class ThemeService {
 
 	private validateTargetParts(
 		pkg: ThemePackageV0,
+		deferMissingTarget = false,
 	): ParseResult<ThemePackageV0> {
 		const scope = pkg.manifest.scope;
+		const targetParts = typeof scope === "object" ? this.ports.targetParts?.(scope.pluginId) : [];
 		return parseThemePackage(JSON.parse(JSON.stringify(pkg)), {
-			targetParts:
-				typeof scope === "object"
-					? (this.ports.targetParts?.(scope.pluginId) ?? [])
-					: [],
+			targetParts: deferMissingTarget ? targetParts : targetParts ?? [],
 		});
 	}
 
 	private parseThemeImport(input: unknown): ParseResult<ThemePackageV0> {
 		const parsed = parseThemePackage(input);
 		if (!parsed.ok) return parsed;
-		const checked = this.validateTargetParts(parsed.value);
+		const checked = this.validateTargetParts(parsed.value, true);
 		if (!checked.ok) return checked;
 		const id = parsed.value.manifest.id;
-		const dependencyError = this.ports.checkDependencies?.(
-			parsed.value.manifest,
-			false,
-		);
+		const dependencyError = this.ports.checkDependencyGraph?.(parsed.value.manifest);
 		if (dependencyError)
 			return {
 				ok: false,
@@ -858,9 +851,7 @@ export class ThemeService {
 		for (const [scope, { id }] of effective) {
 			const theme = this.themes.get(id);
 			if (!theme || !this.validateTargetParts(theme.pkg).ok) continue;
-			// Presence/version failures disable dependency consumers; a disabled target
-			// keeps its theme selected, but its host-owned view roots disappear.
-			if (this.ports.checkDependencies?.(theme.pkg.manifest, false)) continue;
+			if (this.ports.checkDependencies?.(theme.pkg.manifest)) continue;
 			const urls = new Map<string, string>();
 			for (const [name, asset] of Object.entries(theme.pkg.assets ?? {}))
 				urls.set(name, this.ports.assets.create(asset));

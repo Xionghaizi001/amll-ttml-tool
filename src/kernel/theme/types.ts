@@ -53,11 +53,9 @@ export interface UserSurfaceImage {
 }
 
 export interface ThemeServicePorts {
-	targetParts?(pluginId: string): readonly string[];
-	checkDependencies?(
-		manifest: ThemePluginManifest,
-		activating: boolean,
-	): string | null;
+	targetParts?(pluginId: string): readonly string[] | undefined;
+	checkDependencies?(manifest: ThemePluginManifest): string | null;
+	checkDependencyGraph?(manifest: ThemePluginManifest): string | null;
 	storage: ThemeKeyValueStorePort;
 	styles: ThemeStyleSinkPort;
 	assets: ThemeAssetUrlPort;

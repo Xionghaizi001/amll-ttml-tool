@@ -138,6 +138,8 @@ export interface PluginManifestBase {
 	homepage?: string;
 	license?: string;
 	dependencies?: PluginDependencyV0[];
+	/** How the plugin runs while a required dependency is unavailable. Defaults to block. */
+	dependencyFailureMode?: "block" | "partial";
 	overrides?: PluginOverrideV0[];
 	extensions?: Record<string, JsonValue>;
 }

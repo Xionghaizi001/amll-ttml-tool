@@ -7,10 +7,11 @@ import {
 } from "@fluentui/react-icons";
 import { Box, Dialog, Heading, Text } from "@radix-ui/themes";
 import { AnimatePresence, motion } from "framer-motion";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { memo, useMemo, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	pluginStoreDependencyAtom,
 	pluginStoreDialogAtom,
 	settingsDialogAtom,
 	settingsTabAtom,
@@ -40,6 +41,11 @@ export const SettingsDialog = memo(() => {
 	const [settingsDialogOpen, setSettingsDialogOpen] =
 		useAtom(settingsDialogAtom);
 	const [managerOpen, setManagerOpen] = useAtom(pluginStoreDialogAtom);
+	const setDependencyId = useSetAtom(pluginStoreDependencyAtom);
+	const closeManager = () => {
+		setManagerOpen(false);
+		setDependencyId(null);
+	};
 	const [requestedTab, setActiveTab] = useAtom(settingsTabAtom);
 	const [activeSubpage, setActiveSubpage] = useState<SettingsSubpage | null>(
 		null,
@@ -103,7 +109,7 @@ export const SettingsDialog = memo(() => {
 			open={settingsDialogOpen || managerOpen}
 			onOpenChange={(open) => {
 				setSettingsDialogOpen(open);
-				if (!open) setManagerOpen(false);
+				if (!open) closeManager();
 			}}
 		>
 			<Dialog.Content
@@ -130,7 +136,7 @@ export const SettingsDialog = memo(() => {
 						{managerOpen ? (
 							<PluginManager
 								onBack={() => {
-									setManagerOpen(false);
+									closeManager();
 									setSettingsDialogOpen(true);
 								}}
 							/>

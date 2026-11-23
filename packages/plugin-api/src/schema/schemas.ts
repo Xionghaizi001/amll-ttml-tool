@@ -302,6 +302,7 @@ const baseManifestProperties = {
 			additionalProperties: false,
 		},
 	},
+	dependencyFailureMode: { enum: ["block", "partial"] },
 	dependencies: {
 		type: "array",
 		maxItems: DEPENDENCIES_PER_PLUGIN_LIMIT_V0,

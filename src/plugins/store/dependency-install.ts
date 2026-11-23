@@ -41,10 +41,11 @@ export async function resolveStoreDependencies(
 	};
 	type Selection = DependencyNode & { prepared?: PreparedStorePackage };
 	let attempts = 0;
-	const solve = async (selected: Map<string, Selection>): Promise<Map<string, Selection>> => {
+	const solve = async (selected: Map<string, Selection>, unavailable = new Set<string>()): Promise<Map<string, Selection>> => {
 		if (++attempts > 1024) throw new Error("Dependency resolution limit exceeded");
 		const requirements = new Map<string, string[]>();
 		for (const node of selected.values()) {
+			if (node.dependencyFailureMode === "partial") continue;
 			for (const dep of node.dependencies ?? []) {
 				if (dep.optional) continue;
 				requirements.set(dep.id, [...(requirements.get(dep.id) ?? []), dep.version]);
@@ -54,7 +55,7 @@ export async function resolveStoreDependencies(
 			const node = selected.get(id);
 			if (node && !ranges.every((range) => satisfies(node.version, range))) throw new Error(`依赖版本冲突：${id} (${ranges.join(" & ")})`);
 		}
-		const unresolved = [...requirements].find(([id]) => !selected.has(id));
+		const unresolved = [...requirements].find(([id]) => !selected.has(id) && !unavailable.has(id));
 		if (!unresolved) {
 			const graph = new Map(installed.map((node) => [node.id, node as DependencyNode]));
 			for (const node of selected.values()) graph.set(node.id, node);
@@ -64,18 +65,19 @@ export async function resolveStoreDependencies(
 		const [id, ranges] = unresolved;
 		const matches = (node: DependencyNode) => node.id === id && ranges.every((range) => satisfies(node.version, range));
 		const local = installed.find(matches);
-		// Respect an explicit local disable; a store install must not silently undo it.
-		if (local && !local.enabled) throw new Error(`依赖 ${id} 已禁用，请先启用后重试`);
+		// Respect the local switch and keep the consumer installed in its blocked state.
+		if (local && !local.enabled) return solve(selected, new Set(unavailable).add(id));
 		const choices: (() => Promise<Selection>)[] = [];
 		if (local?.ready) choices.push(async () => local);
 		for (const entry of catalog.filter((entry) => !entry.blockedReason && !entry.mirrorOf && matches(entry)).sort((a, b) => rcompare(a.version, b.version))) {
 			choices.push(async () => { const prepared = await read(entry); return { ...prepared, prepared }; });
 		}
-		let failure: unknown = new Error(`商店中缺少依赖：${id} (${ranges.join(" & ")})`);
+		if (choices.length === 0) return solve(selected, new Set(unavailable).add(id));
+		let failure: unknown;
 		for (const choose of choices) {
 			try {
 				const node = await choose();
-				return await solve(new Map([...selected, [id, node]]));
+				return await solve(new Map([...selected, [id, node]]), unavailable);
 			} catch (error) { failure = error; }
 		}
 		throw failure;

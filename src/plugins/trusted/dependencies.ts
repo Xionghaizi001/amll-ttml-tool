@@ -1,10 +1,11 @@
-import type { PluginDependencyV0 } from "@amll-ttml-tool/plugin-api";
+import type { PluginManifestBase } from "@amll-ttml-tool/plugin-api";
 import satisfies from "semver/functions/satisfies";
 
 export interface DependencyNode {
 	id: string;
 	version: string;
-	dependencies?: readonly PluginDependencyV0[];
+	dependencies?: Readonly<NonNullable<PluginManifestBase["dependencies"]>>;
+	dependencyFailureMode?: PluginManifestBase["dependencyFailureMode"];
 }
 
 export interface MissingDependency {
@@ -43,8 +44,16 @@ export function missingDependencies(
 	const byId = new Map(installed.map((entry) => [entry.id, entry]));
 	return (node.dependencies ?? []).flatMap((dependency): MissingDependency[] => {
 		if (dependency.optional) return [];
-		const target = byId.get(dependency.id);
-		const reason = !target ? "missing" : !satisfies(target.version, dependency.version) ? "version" : !isEnabled(target.id) ? "disabled" : null;
-		return reason ? [{ id: dependency.id, version: dependency.version, reason }] : [];
+		const missing = unavailableDependency(dependency, byId.get(dependency.id), isEnabled);
+		return missing ? [missing] : [];
 	});
+}
+
+export function unavailableDependency(
+	dependency: { id: string; version: string },
+	target: DependencyNode | undefined,
+	isEnabled: (id: string) => boolean,
+): MissingDependency | undefined {
+	const reason = !target ? "missing" : !satisfies(target.version, dependency.version) ? "version" : !isEnabled(target.id) ? "disabled" : null;
+	return reason ? { id: dependency.id, version: dependency.version, reason } : undefined;
 }

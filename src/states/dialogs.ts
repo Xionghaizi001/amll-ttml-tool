@@ -7,6 +7,7 @@ export const latencyTestDialogAtom = atom(false);
 export const pluginStoreDialogAtom = atom(false);
 /** Plugin manager page: a host section or a plugin `settings-view` id. */
 export const pluginStoreSectionAtom = atom("available");
+export const pluginStoreDependencyAtom = atom<string | null>(null);
 export const confirmDialogAtom = atom<{
 	open: boolean;
 	title: string;

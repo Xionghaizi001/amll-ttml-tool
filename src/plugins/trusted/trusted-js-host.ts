@@ -5,10 +5,11 @@ import { pluginSegmentation } from "$/plugins/adapters/segmentation";
 import { createPluginEditor } from "$/plugins/ui/plugin-editor";
 import { TrustedJsStateStorage } from "./trusted-js-state-storage";
 import type { TrustedJsHostV0 } from "@amll-ttml-tool/plugin-sdk-js";
-import { notifyPlugin, registerNotificationHandler } from "$/plugins/adapters/notifications";
+import { notifyPlugin, registerNotificationHandler, toast } from "$/plugins/adapters/notifications";
 import { globalStore } from "$/states/store";
-import { settingsDialogAtom, settingsTabAtom, pluginStoreDialogAtom, pluginStoreSectionAtom } from "$/states/dialogs";
+import { settingsDialogAtom, settingsTabAtom, pluginStoreDependencyAtom, pluginStoreDialogAtom, pluginStoreSectionAtom } from "$/states/dialogs";
 import i18n from "i18next";
+import { createElement } from "react";
 import semverGt from "semver/functions/gt";
 import { parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
 import { IndexedDbTrustedJsStorage } from "$/platform/storage/IndexedDbTrustedJsStorage";
@@ -60,7 +61,7 @@ import {
 } from "./trusted-js-service";
 import { dependencyOrder } from "./dependencies";
 import { createOverrideConflictNotices, resolveEntryOverrides } from "./plugin-overrides";
-import { checkDependencyActivation, checkDependencyGraph, registerDependencySource } from "./dependency-context";
+import { checkDependencyActivation, checkDependencyGraph, getCommandDependency, registerDependencySource } from "./dependency-context";
 
 /**
  * Application ports behind the public `TrustedJsHostV0`. Document access and
@@ -172,7 +173,7 @@ const NON_DISABLEABLE_PLUGIN_ID = "builtin.notification-center";
 const trustedJsStatePort: TrustedJsStatePort = {
 	get: (pluginId) => {
 		const state = localStorageStatePort.get(pluginId);
-		return pluginId === NON_DISABLEABLE_PLUGIN_ID && state?.disabled
+		return state?.disabled && (pluginId === NON_DISABLEABLE_PLUGIN_ID || state.disabledReason === "missingDependency")
 			? { ...state, disabled: false, disabledReason: undefined }
 			: state;
 	},
@@ -216,7 +217,33 @@ export const trustedJsPluginService =
 				runtime: "trusted-js",
 				trusted: true,
 			}),
-		createHost: (context) => createTrustedJsHost(trustedJsHostPorts, context),
+		createHost: (context, entry) => createTrustedJsHost({
+			...trustedJsHostPorts,
+			executeCommand: async (id, args) => {
+				const source = commandRegistry.sourceOf(id);
+				const dependency = source?.kind === "builtin" ? undefined : getCommandDependency(entry, id, undefined, source?.pluginId);
+				if (dependency) {
+					const { id: pluginId, reason, version } = dependency;
+					const message = i18n.t("pluginStore.dependencyUnavailable", "依赖不可用：{name}（{version}）", { name: pluginId, version });
+					const openInstalled = reason === "disabled";
+					const openDependency = () => {
+						globalStore.set(pluginStoreDependencyAtom, openInstalled ? null : pluginId);
+						globalStore.set(pluginStoreSectionAtom, openInstalled ? "installed" : "available");
+						globalStore.set(pluginStoreDialogAtom, true);
+					};
+					toast.warn(createElement(
+						"div",
+						null,
+						createElement("div", null, message),
+						createElement("button", { type: "button", onClick: openDependency }, openInstalled
+							? i18n.t("pluginStore.dependencyOpenInstalled", "打开插件管理")
+							: i18n.t("pluginStore.dependencyOpenStore", "打开插件商店")),
+					));
+					throw new Error(message);
+				}
+				return trustedJsHostPorts.executeCommand(id, args);
+			},
+		}, context),
 		requestConsent: (request) => trustedJsConsentService.request(request),
 		state: trustedJsStatePort,
 		isDesktop,
@@ -357,7 +384,7 @@ const resolveCurrentLoadPlan = async (options?: {
  */
 const loadPlanItem = async (item: TrustedJsLoadPlanItem): Promise<void> => {
 	const result = await trustedJsPluginService.load(item.entry);
-	if (result.ok) return;
+	if (result.ok || result.reason === "missing-dependency") return;
 	if (result.reason !== "consent-declined")
 		console.warn(
 			`[trusted-js] ${item.entry.id} not loaded (${result.reason}): ${result.message}`,
@@ -377,7 +404,33 @@ const loadPlanItem = async (item: TrustedJsLoadPlanItem): Promise<void> => {
  * Catalogs only advertise updates; downloading and consent happen at install.
  * Theme shelf entries are handled by the store UI, not at startup.
  */
+let dependencyRefreshScheduled = false;
+let startupComplete = false;
+
+export function scheduleDependencyRefresh(): void {
+	if (!startupComplete || dependencyRefreshScheduled) return;
+	dependencyRefreshScheduled = true;
+	setTimeout(() => {
+		dependencyRefreshScheduled = false;
+		void installedTrustedJsService.refreshDependencies().catch((error) => {
+			console.warn("Plugin dependency refresh failed", error);
+		});
+	}, 0);
+}
+
+trustedJsPluginService.subscribe(scheduleDependencyRefresh);
+installedTrustedJsService.subscribe(scheduleDependencyRefresh);
+
 export async function initializeTrustedJsPlugins(): Promise<void> {
+	try {
+		await loadStartupPlugins();
+	} finally {
+		startupComplete = true;
+		scheduleDependencyRefresh();
+	}
+}
+
+async function loadStartupPlugins(): Promise<void> {
 	try {
 		try {
 			await installedTrustedJsService.restore();

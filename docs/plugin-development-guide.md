@@ -544,7 +544,7 @@ const locale = host.i18n.locale;
 { "dependencies": [{ "id": "example.provider", "version": "^1.0.0", "optional": false }] }
 ```
 
-依赖只表达存在、版本与激活顺序，不自动获得 API/权限。必要依赖缺失、禁用或未就绪会阻止激活；可选依赖不可用时插件应自行降级。
+默认按 `"dependencyFailureMode": "block"` 处理。必需依赖缺失、禁用、未就绪或版本不匹配时，插件保持已启用状态，依赖补齐后才激活。声明 `"dependencyFailureMode": "partial"` 可以先激活，把依赖调用放到对应功能里，并处理 `host.commands.execute` 返回的拒绝。宿主会提供打开插件商店或已安装列表的入口。可选依赖不可用时插件仍可激活。
 
 局部覆盖是声明式资源，不执行目标代码。例如语言包 manifest 片段：
 

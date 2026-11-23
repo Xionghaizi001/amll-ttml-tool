@@ -172,17 +172,14 @@ export class InstalledTrustedJsService<THost> {
 			await this.runtime.unload(manifest.id);
 			const result = await this.runtime.load(entry, approvedConsentKey);
 			if (!result.ok) {
-				if (result.reason === "missing-dependency" && source !== "dev") {
-					await this.storage.save(record);
-					persisted = true;
-					this.records.set(record.id, record);
-					this.runtime.markMissingDependency(record.id);
-					this.emit();
-					return { ok: true, pluginId: record.id };
-				}
-				throw Object.assign(new Error(result.message), {
+				if (result.reason !== "missing-dependency") throw Object.assign(new Error(result.message), {
 					cancelled: result.reason === "consent-declined",
 				});
+				if (source !== "dev") {
+					await this.storage.save(record);
+					persisted = true;
+				}
+				this.runtime.waitForDependencies(entry);
 			}
 			this.records.set(record.id, record);
 			this.emit();
@@ -229,6 +226,12 @@ export class InstalledTrustedJsService<THost> {
 			await restoreRuntime();
 			this.emit();
 		};
+	}
+
+	refreshDependencies(): Promise<void> {
+		const operation = this.queue.then(() => this.runtime.refreshDependencies());
+		this.queue = operation.catch(() => undefined);
+		return operation;
 	}
 
 	uninstall(id: string): Promise<void> {
