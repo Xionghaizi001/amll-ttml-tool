@@ -9,7 +9,6 @@ import {
 	cmdOpenHistoryRestore,
 	cmdSaveFile,
 	cmdSaveFileToClipboard,
-	cmdSubmitToAMLLDB,
 } from "$/modules/keyboard/commands";
 import { ImportExportLyric } from "$/modules/project/modals/ImportExportLyric";
 import { ContributionMenuItems } from "$/plugins/ui/ContributionMenuItems";
@@ -51,12 +50,6 @@ const FileMenuItems = () => {
 			</CommandMenuItem>
 			<DropdownMenu.Separator />
 			<ImportExportLyric />
-			<DropdownMenu.Separator />
-			<CommandMenuItem commandId={cmdSubmitToAMLLDB.id}>
-				<Trans i18nKey="topBar.menu.uploadToAMLLDB">
-					上传到 AMLL 歌词数据库
-				</Trans>
-			</CommandMenuItem>
 			<ContributionMenuItems location="menu.file" withLeadingSeparator />
 		</>
 	);

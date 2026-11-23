@@ -300,10 +300,6 @@ export const cmdSaveFileToClipboard = registerMenuCommand(
 	"file.saveToClipboard",
 	t("topBar.menu.saveLyricToClipboard"),
 );
-export const cmdSubmitToAMLLDB = registerMenuCommand(
-	"file.submitToAMLLDB",
-	t("topBar.menu.uploadToAMLLDB"),
-);
 export const cmdOpenSettings = registerMenuCommand(
 	"edit.openSettings",
 	t("settingsDialog.title"),

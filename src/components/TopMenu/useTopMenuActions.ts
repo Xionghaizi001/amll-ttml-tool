@@ -19,7 +19,6 @@ import {
 	cmdSelectAll,
 	cmdSelectInverted,
 	cmdSelectWordsOfMatchedSelection,
-	cmdSubmitToAMLLDB,
 	cmdUndo,
 	cmdUnselectAll,
 } from "$/modules/keyboard/commands";
@@ -36,7 +35,6 @@ import {
 	latencyTestDialogAtom,
 	pluginStoreDialogAtom,
 	settingsDialogAtom,
-	submitToAMLLDBDialogAtom,
 } from "$/states/dialogs.ts";
 import {
 	lyricLinesAtom,
@@ -91,10 +89,6 @@ export const useTopMenuActions = () => {
 			topMenuLogger.error("Failed to save TTML file into clipboard", e);
 		}
 	}, []);
-
-	const onSubmitToAMLLDB = useCallback(() => {
-		store.set(submitToAMLLDBDialogAtom, true);
-	}, [store]);
 
 	const onOpenSettings = useCallback(() => {
 		setSettingsDialogOpened(true);
@@ -215,7 +209,6 @@ export const useTopMenuActions = () => {
 	useCommandHandler(cmdSaveFile, onSaveFile);
 	useCommandHandler(cmdOpenHistoryRestore, onOpenHistoryRestore);
 	useCommandHandler(cmdSaveFileToClipboard, onSaveFileToClipboard);
-	useCommandHandler(cmdSubmitToAMLLDB, onSubmitToAMLLDB);
 	useCommandHandler(cmdUndo, onUndo, canUndo);
 	useCommandHandler(cmdRedo, onRedo, canRedo);
 	useCommandHandler(cmdSelectAll, onSelectAll);
@@ -239,7 +232,6 @@ export const useTopMenuActions = () => {
 		onSaveFile,
 		onOpenHistoryRestore,
 		onSaveFileToClipboard,
-		onSubmitToAMLLDB,
 		onUndo,
 		onRedo,
 		onSelectAll,

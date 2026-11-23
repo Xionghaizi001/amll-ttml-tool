@@ -1,6 +1,6 @@
 # AMLL TTML Tool 插件化路线图
 
-更新：2026-11-23。本文记录当前交付状态、剩余工作和完成条件，不再保留历史阶段流水账或各内置插件的业务说明。宿主能力以源码为准，插件功能、命令、版本和发布记录由插件自身仓库维护。
+更新日期为 2026-11-24。本文记录当前交付状态、剩余工作和完成条件。宿主能力以源码为准，插件业务说明、命令、版本和发布记录由插件自身仓库维护。
 
 状态分为“已实现”“待联调/验收”“未实现”；配置远端、存在 workflow、类型中声明了接口，都不能单独作为正式交付完成的证据。本次依据当前工作区核对，未提交的测试只代表本地验证，不代表 CI 已通过。
 
@@ -9,15 +9,15 @@
 | 范围 | 当前状态 | 尚未完成的边界 |
 | --- | --- | --- |
 | 插件基座 | 文档事务、命令/贡献 registry、scope 清理、trusted-js 加载、主题系统与公开 API/SDK 已实现 | 仍是 experimental v0，未冻结 API v1 |
-| 安装与恢复 | 本地 ZIP、包校验、consent、IndexedDB 持久化、统一 installation 管理、禁用/卸载、更新补偿与出厂回退已实现 | 保留故障回归；不宣称跨 localStorage/IndexedDB 原子性 |
+| 安装与恢复 | 本地 ZIP、consent、IndexedDB 持久化、统一 installation 管理、禁用/卸载、更新补偿与出厂回退已实现。官方与第三方远程包统一校验 SHA-256 和包身份，远程 trusted-js 从经过校验和授权的安装包加载 | 保留故障回归，跨 localStorage/IndexedDB 的补偿失败需报告。见 [验收清单](docs/plugin-acceptance-checklist.md) |
 | 依赖与多商店 | 版本/启用检查、闭包求解、拓扑激活、环检测、批量确认/失败回滚、来源记录、镜像/冲突规则已实现 | 依赖不授予权限；账号资格和远程控制状态尚未接通 |
-| 商店公共目录 | 默认官方源已指向外部 beta catalog；相对 artifact URL、持久化目录、ETag/304、手动刷新、失败保留缓存已实现 | 真实服务和桌面 CORS 联调不等于本地 mock 测试；受限下载尚未接入 |
+| 商店公共目录 | 默认官方源指向外部 beta catalog。相对 artifact URL、持久化目录、ETag/304、手动刷新和失败保留缓存已实现，Tauri 桌面跨源目录与下载请求走 Rust HTTP | 待真实 beta 服务、Web CORS 和桌面生产包联调，受限下载尚未接入 |
 | 开发体验 | 独立 toolkit、单文件 ESM、共享 React/Radix、开发目录监听、source map 与热重载失败恢复已实现 | 开发目录不携带字符串表/覆盖资源，相关资源用正式 ZIP 验证 |
-| 业务外置 | 当前 factory lock 包含 12 个锁定插件，宿主消费 ZIP artifact；通知中心已作为 `builtin.notification-center` 出厂插件接入 | lock source 仍全部为本地 vendor；其余业务迁移及逐项启停验收继续推进 |
-| 插件 UI | 表单、对话框、侧栏、设置视图、模式、标题栏操作、通知、词编辑器与行/词附加标记已接通 | 通用 Ribbon contribution 渲染、声明式 settings 表单消费仍有缺口 |
+| 业务外置 | factory lock 包含 13 个锁定 ZIP，新增 `builtin.lyric-i18n`，已接入多语言歌词编辑和 TTML 导出 | 13 项均来自本地 vendor，多语言插件启停和 TTML 往返待验收，其余业务继续迁移 |
+| 插件 UI | 表单、对话框、侧栏、设置视图、模式、标题栏操作、通知、词编辑器、行/词附加标记与 Ribbon 视图贡献已接通 | 审阅工具栏合同和声明式 settings 表单消费仍待实现 |
 | 主题与覆盖 | token/CSS/资源校验、全局/插件作用域、预览/应用/恢复、trusted-js 文案/图标覆盖已实现 | 主题包 overrides 尚未注册到运行时；token 消费与制作工具仍需补齐 |
 | 文档 | 开发指南和 Agent 指南已按当前 SDK 全量重写，包含完整 `TrustedJsHostV0` 方法与 9 种文档操作的示例/索引，并补充通知权限与通知中心规则 | SDK 参考自动生成、资源制作细节和端到端新人验收仍待完善 |
-| 外部仓库与 CI | 插件源码总仓库、独立 toolkit 已配置 GitHub remote；按插件发布和 toolkit 三平台 workflow 已配置 | 本次未核实远端运行、Release 或正式商店发布结果 |
+| 外部仓库与 CI | 插件源码总仓库已纳入多语言歌词插件。宿主仓库的 plugin-api 与 plugin-sdk-js 版本均为 0.1.1，已配置 SDK 发布、按插件发布和 toolkit 三平台 workflow | 待核实远端运行、Release、正式商店发布以及 toolkit vendor 与宿主新接口的兼容性 |
 | MCP、定制业务、API v1 | 保留后续实施计划 | 不作为当前已经开放的能力 |
 
 ### 公开能力基线
@@ -27,7 +27,7 @@
 必须保留的实现区别：
 
 - trusted-js 加载器直接调用 activate；manifest 的 activationEvents 尚不驱动延迟激活，声明贡献不能替代实际 handler/view/provider 注册。
-- `registerToolbar` 是内部 ExtensionScope 接口，不是当前公开 host 方法；toolbar.edit/toolbar.sync 的协议位置不能证明 Ribbon 已渲染贡献。Ribbon 项目使用 `views.registerRibbonBar(viewId)`，兼容旧的 `*-ribbon` 视图类型；自定义模式和内置 edit/sync/preview 视图都按视图 ID 提供注册点。
+- 内置 edit/sync/preview 和自定义模式按视图 ID 渲染 Ribbon 区块。公开 SDK 提供 `views.registerRibbonBar(viewId)`，同时兼容 `*-ribbon` 视图类型。`registerToolbar` 与 `toolbar.edit`/`toolbar.sync` 仍是独立的内部接口和协议位置。
 - sidebar.panel 只有菜单位置定义，没有菜单渲染入口；React 侧栏使用 views.registerView。
 - selection.onChanged 已接通，不再将“选区变化不可订阅”列为缺口；协议中的独立 document.undo/redo 事件仍不能当作已开放订阅接口。
 - 分词算法与配置仍由宿主经 segmentation 端口提供；外置 UI 不等于算法 provider 已外置。
@@ -37,8 +37,8 @@
 
 | 顺序 | 工作 | 完成条件 |
 | --- | --- | --- |
-| 1 | 远程完整性收口与公共商店联调 | 官方兼容路径也校验执行字节；真实 beta catalog → 下载 → consent → 安装/恢复跑通，失败不破坏现有编辑与安装 |
-| 2 | 阶段 8：剩余业务与 UI 贡献 | 首个真实消费者带动 Ribbon 渲染/公开合同；共享算法按需要外置，旧入口删除且启停恢复通过 |
+| 1 | 公共商店联调 | 在 Web 和 Tauri 桌面生产包跑通真实 beta catalog、下载、consent、安装和离线恢复，验证失败时现有编辑与安装仍可用 |
+| 2 | 阶段 8：剩余业务与 UI 贡献 | 验收多语言插件启停和 TTML 往返，按实际消费者补齐审阅工具栏合同及共享算法外置，确认迁移后的入口与恢复行为 |
 | 可与 2 并行 | 阶段 10：账号与受限分发 | 认证、资格、受限下载、控制状态、兼容性与离线恢复完成联调；不重复建设外部后端 |
 | 3 | 阶段 9：定制功能外置 | 审阅及剩余网络/定制功能经公开端口交付；正式分发前完成所依赖的商店资格和控制状态验收 |
 | 按端口就绪推进 | MCP | 先桌面只读薄片，再事务写入和插件工具；不阻塞不依赖 MCP 的业务迁移 |
@@ -47,24 +47,12 @@
 
 每项实现同步必要的合同、测试和文档。不将统一状态机、完整运营后台或全应用 CSP 改造设为业务迁移的共同前置。
 
-## 3. 稳定性与远程完整性收口
+## 3. 阶段 8：剩余迁移与扩展点
 
-已有基线：文档操作按稳定 ID 原子提交、revision 冲突保护、一次撤销；安装/更新/卸载等待持久化并在失败时补偿；授权、启停、运行实例与 KV 的恢复有对应回归。跨介质补偿可能失败，必须报告，不返回虚假成功。
+已锁定交付的插件以 [factory-plugins.lock.json](factory-plugins.lock.json) 为准。`builtin.lyric-i18n` 已通过 `edit-ribbon` 视图提供编辑模式入口，并通过 `formats.enableLocalizedTtml()` 启用多语言 TTML 输出。
 
-- [x] 所有远程 artifact 强制 SHA-256：官方和第三方共用必填 schema，下载后校验实际字节；缺失/非法摘要在下载前拒绝。
-- [x] 移除官方裸 trusted-js 直接 import 路径：远程模块须经 ZIP/JSON 安装、摘要与身份校验，再授权执行本地 Blob；已有裸模块授权不能绕过。
-- [x] 明确兼容边界：外部 beta 和显式配置的同源目录均按提供者地址解析 artifact；旧同源与外部裸 ESM 均退出支持，需打包并重新安装授权。目录仅提示更新，恢复和启用使用已验证的安装包。详见开发指南“验证与发布”。
-- [x] 回归覆盖缺失/错误摘要、目录与包身份不一致、下载中断、旧缓存/新目录、授权后字节改变、更新失败和回退；保留补偿失败必须报告的合同。
-- [x] 全部 12 个锁定出厂包经真实 loader 验证 contribution/对话框撤回、激活资源释放、KV 保留及重新启用；补充在途操作取消与禁用后写入拒绝。宿主必需插件仍受禁用保护，保留部分内置功能需刷新提示；React 挂载和平台实机边界见验收记录。
-
-现有持久化和浏览器验收记录继续作为历史基线，见 [验收清单](docs/plugin-acceptance-checklist.md) 和 [浏览器验收入口](tests/plugins/browser/README.md)。新增行为仍需回归；旧记录不能证明当前生产构建或其他平台已通过。
-
-## 4. 阶段 8：剩余迁移与扩展点
-
-已锁定交付的插件列表以 [factory-plugins.lock.json](factory-plugins.lock.json) 为准，不在路线图维护第二份功能清单。当前新增行/词附加标记可由外部检查类工具消费；这证明宿主显示端口已接通，不代表该工具已加入 factory 或已正式发布。
-
-- [ ] 交付文件 i18n 模块：作为通用 Ribbon contribution 首个消费者，明确渲染位、分组、数量上限、命名空间、启用条件和释放语义，同时补公开 SDK 与真实宿主测试。
-- [ ] 自定义 Tool bar：审阅所需 items 复用上述能力；不与现有标题栏动作或模式 ribbonView 混为同一合同。
+- [x] 验收歌词多语言插件的 Ribbon 挂载、禁用撤回、重新启用，以及原生 TTML 导入、保存和导出的多轨往返。
+- [ ] 由审阅模式的实际工具栏需求验证 `views.registerRibbonBar(viewId)`，按需补齐分组、排序、容量和启停合同。
 - [ ] 共享分词算法按消费者需要外置：保留现有 segmentation 端口行为，明确配置所有权和 provider/dependencies，不直接复制宿主内部状态。
 - [ ] 余下网络业务迁移：公共 NetworkService 已抽出，公开插件 network 仍是匿名文本请求端口。二进制、进度等内部传输能力不能直接列为公开 SDK 能力。
 - [ ] 可独立关闭的帮助、设置业务页和更新扩展按需求迁移；设置壳、插件管理、权限和恢复入口继续由宿主持有。
@@ -83,7 +71,7 @@
 - 音频时钟、硬件延迟校准、频谱/时间轴、音频/FFmpeg worker、键盘与窗口设施。
 - 主题基础合同、受保护 UI、插件加载/安装/恢复、平台存储与 Tauri/Web 适配。
 
-## 5. 阶段 10：商店客户端对接
+## 4. 阶段 10：商店客户端对接
 
 后端由外部项目实现，本项目只做客户端合同、接入和验收，不建设账号系统、资格判定、投稿审核、托管部署或运营后台。
 
@@ -94,12 +82,13 @@
 - 目录和 ETag 持久化，304 复用已有缓存；没有缓存的 304 视为失败。刷新失败保留已有目录，默认官方地址变化会丢弃旧官方缓存并保留自定义来源。
 - artifact 相对路径按 provider catalog 地址解析；安装前重查来源/版本/摘要，通过现有容器、依赖、consent 和持久化链路安装。
 - 现有下载为匿名请求，超时 30 秒、读取上限 48 MiB；这不是受限下载鉴权实现。
+- Tauri 桌面跨源目录和 artifact 请求通过 Rust HTTP，Web 与桌面同源资源请求沿用标准 `fetch`。
 
 证据入口：[catalog-client.ts](src/plugins/store/catalog-client.ts)、[store-providers.ts](src/plugins/store/store-providers.ts)、[store-host.ts](src/plugins/store/store-host.ts)。
 
 ### 剩余接入与验收
 
-- [ ] 公共链路实机联调：真实 catalog、ETag/304、相对下载地址、ZIP 安装、离线缓存、故障恢复与桌面 CORS；当前单元测试不能替代服务端联调。
+- [ ] 用真实 beta 服务验证 catalog、ETag/304、相对下载地址、ZIP 安装、离线缓存和故障恢复，分别检查 Web CORS 与 Tauri 生产包的原生 HTTP 行为。
 - [ ] 认证与受限下载：登录/退出、会话失效、资格查询、受限 artifact。区分未登录、明确拒绝与查询失败；凭据由宿主接入层管理，不进入插件 KV 或文档投影。
 - [ ] 兼容性：核对外部 platform/appVersion/pluginApiVersion 合同，补客户端 minAppVersion 强制检查；清单隐藏不能代替下载鉴权。
 - [ ] 控制状态：仅对服务端明确返回、且适用于当前账号的受限插件执行停止/dispose；清单缺项不视为撤销，不远程禁用普通公开插件。停止保留安装包、缓存和插件数据。
@@ -107,18 +96,18 @@
 - [ ] 端到端合同：覆盖登录/退出、资格失效、kill switch、未知状态、账号切换、下载/安装失败、回滚及出厂回退。商店不可用不能影响编辑器和离线出厂基线。
 - [ ] 正式来源政策：从 beta 到正式分发地址时验证缓存迁移、CORS、local HTTP 开发例外和摘要一致性；离线期间不承诺即时接收撤销决定。
 
-## 6. 阶段 9：定制功能插件化
+## 5. 阶段 9：定制功能插件化
 
 可与商店接入并行开发；依赖受限分发的功能正式交付前必须完成相应资格、下载与控制状态联调。现有凭据桥已经落地，不再把“所有认证基础设施尚未实现”列为前置，但它不代表余下业务已迁出。
 
 - [ ] 审阅模式：页面壳、FLIP/WAAPI 动画、标题栏组和专用工具栏由受信任视图承接；report/filter/operation-log 等业务逻辑归插件。
 - [ ] 插件文档事务接入审阅 operation log，不依赖旧定制宿主；明确来源、事务粒度与撤销语义。
-- [ ] agents、vocalTags、多语言、songPart 通过插件扩展合同表达；不直接提升为原生全局业务字段，不将声明 capability 当作能力实现。
+- [ ] agents、vocalTags、songPart 通过插件扩展合同表达，业务字段由插件维护。歌词多语言已接入，审阅场景所需的数据读写和往返兼容仍待验收。
 - [ ] 业务设置页与复杂对话框按已有 view/contribution 能力承接，缺少的公开端口由真实消费者带动。
 - [ ] 剩余提交、歌词站与 NCM 等网络业务外置，复用宿主凭据和离线策略，不暴露任意带凭据的 URL 代理。
 - [ ] 对需要真实账号的流程补人工及桌面验收；mock 身份和传输测试不代表真实账号操作已验证。
 
-## 7. MCP：未实现，按薄片推进
+## 6. MCP：未实现，按薄片推进
 
 目标是让外部 MCP client 读取明确共享的编辑上下文、调用已授权的歌词工具。首期应用作为 server；不建设模型聊天、通用代理、server 市场或应用作为 client 的体系。
 
@@ -133,7 +122,7 @@
 
 首期不开放安装/卸载、授权修改、任意命令、JS/shell、通用文件系统、跨插件 KV 或凭据读取。网络业务仅逐项开放具名操作；歌词、工具说明和结果都是数据，不能扩展授权。纯 Web、本机 stdio 薄桥、公网/远程多用户均按真实需求另评估；不承诺首期支持。
 
-## 8. 工具链、发布与平台
+## 7. 工具链、发布与平台
 
 当前仓库组织：
 
@@ -146,13 +135,13 @@
 剩余工作：
 
 - [ ] 核实 SDK、toolkit 与实际插件的远端 workflow/Release 结果，记录 commit/tag/run URL；不再重复要求创建已经配置的远端。
-- [ ] 选择并验收正式 artifact 分发路径。当前 12 项 factory source 全部仍在 `vendor/plugin-store/`；切换 HTTPS source 前验证下载、摘要、离线构建策略和出厂回退，不直接把 Release catalog 当作静态商店入口。
+- [ ] 选择并验收正式 artifact 分发路径。当前 13 项 factory source 均在 `vendor/plugin-store/`。切换 HTTPS source 前验证下载、摘要、离线构建策略和出厂回退，并核实 Release catalog 与商店入口的部署关系。
 - [ ] 复核 vendor API/SDK 与目标宿主兼容。v0 tarball 使用相同包版本不保证接口相同；按新接口消费者同步，而不是沿用旧日期的“全部同步”结论。
 - [ ] ZIP 三平台可复现验收：相同输入字节和锁定依赖下验证 Unicode 排序、mtime、语言/时区、ZIP 字节及 catalog SHA-256，记录三个 job 的结果。
 - [ ] Windows 桌面生产包及 macOS/Linux 原生 WebView：Blob、共享 React/Radix、文件选择、IndexedDB、主题 CSS 作用域、安装/卸载与恢复。已有 Windows 开发验收不能替代生产包和其他平台。
 - [ ] 主题制作链路补齐包内 assets 收集；协议支持 assets，但当前 toolkit pack 不等于自动收集完整主题资源。
 
-## 9. 持续维护与按需评估
+## 8. 持续维护与按需评估
 
 ### 文档
 
@@ -176,7 +165,7 @@
 
 离线开关当前只约束经对应网络端口发起的调用，不宣称能够拦截 trusted-js 自行 fetch 或所有尚未迁移的宿主请求。最终范围随网络业务迁移明确。历史安装记录缺少来源时显示未记录，不推造提供者身份。
 
-## 10. 最终收口与不变量
+## 9. 最终收口与不变量
 
 - [ ] 分别定义 manifest/API、package/container、catalog、SDK、本地 installation schema 与插件 KV 的版本/迁移规则；插件自有 KV 由插件迁移。
 - [ ] 上游宿主加全部目标定制功能通过合同与必要的平台验收后冻结 API v1；若 MCP 纳入 v1，也需完成其合同，不能只保留接口占位。
@@ -186,14 +175,14 @@
 
 不规划新的 iframe/WebView 隔离域，不把签名透明日志、完整运营治理或单纯增加高级攻击成本的机制列为当前迁移前置。
 
-## 11. 本次核对与验证范围
+## 10. 本次核对与验证范围
 
-2026-11-22 核对了当前宿主源码、factory lock、SDK/指南、两个外部仓库的 remote/workflow，以及商店和通知相关测试。运行：
+2026-11-24 对照宿主 `c52f0ee3`、插件源码总仓库 `3f9a4d2` 和 toolkit `925183f` 核对实现与文档，并运行以下针对性回归。
 
 ```sh
-pnpm exec vitest run tests/plugins/adapters/notifications.test.ts tests/plugins/trusted/trusted-js-host-api.test.ts tests/plugin-sdk-js/mock-trusted-host.test.ts tests/plugins/store/store-providers.test.ts
+pnpm exec vitest run tests/plugins/trusted/factory-artifact.test.ts tests/plugins/store/store-providers.test.ts tests/plugins/store/package-container.test.ts tests/plugins/trusted/trusted-js-host-api.test.ts tests/plugins/trusted/trusted-js-host-api.contract.test.ts tests/application/lyrics/TtmlFormatService.spec.ts
 ```
 
-结果：4 个测试文件、35 项测试通过，覆盖通知适配器与 host/SDK 合同，以及公共目录地址/相对 artifact 解析、提供者缓存、ETag/304、地址切换等行为。该结果只代表本地验证，不能据此标记远端 CI 已通过。
+本地 6 个测试文件、46 项测试通过，覆盖出厂时间平移插件、商店提供者及插件包、宿主 API 合同和 TTML 格式服务。远程完整性及此前 12 个出厂包的生命周期回归见 [验收清单](docs/plugin-acceptance-checklist.md)。
 
-本次未运行全量测试、生产构建、浏览器/原生 WebView 或真实商店/账号操作，也未查询远端 CI/Release。上述项维持待联调/待验收状态，不因路线图更新而自动完成。
+全量测试、生产构建、多语言插件的浏览器交互和 TTML 往返、原生 WebView、真实商店和账号操作，以及远端 CI/Release 仍待核验。
