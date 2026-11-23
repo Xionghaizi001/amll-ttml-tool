@@ -16,6 +16,8 @@ import { forwardRef, memo } from "react";
 import SuspensePlaceHolder from "$/components/SuspensePlaceHolder";
 import { useActiveMode } from "$/plugins/ui/mode-host";
 import { toolModeAtom } from "$/states/main.ts";
+import { RibbonFrame } from "./common";
+import { PluginRibbonSections } from "./plugin-sections";
 
 export const RibbonBar = memo(
 	forwardRef<HTMLDivElement>((_props, ref) => {
@@ -41,13 +43,18 @@ export const RibbonBar = memo(
 							overflowY: "clip",
 						}}
 					>
-						<AnimatePresence mode="wait">
-							{RibbonView && (
-								<SuspensePlaceHolder key={activeMode.modeId}>
-									<RibbonView />
-								</SuspensePlaceHolder>
+						<RibbonFrame>
+							<AnimatePresence mode="wait">
+								{RibbonView && (
+									<SuspensePlaceHolder key={activeMode.modeId}>
+										<RibbonView />
+									</SuspensePlaceHolder>
+								)}
+							</AnimatePresence>
+							{activeMode && (
+								<PluginRibbonSections viewId={activeMode.modeId} />
 							)}
-						</AnimatePresence>
+						</RibbonFrame>
 					</div>
 				</Inset>
 			</Card>

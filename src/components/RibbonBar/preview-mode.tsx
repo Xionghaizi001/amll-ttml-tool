@@ -19,10 +19,10 @@ import {
 	showRomanLinesAtom,
 	showTranslationLinesAtom,
 } from "$/modules/settings/states/preview";
-import { RibbonFrame, RibbonSection } from "./common";
+import { RibbonSection } from "./common";
 
 export const PreviewModeRibbonBar = forwardRef<HTMLDivElement>(
-	(_props, ref) => {
+	(_props, _ref) => {
 		const [showTranslationLine, setShowTranslationLine] = useAtom(
 			showTranslationLinesAtom,
 		);
@@ -35,7 +35,7 @@ export const PreviewModeRibbonBar = forwardRef<HTMLDivElement>(
 		const { t } = useTranslation();
 
 		return (
-			<RibbonFrame ref={ref}>
+			<>
 				<RibbonSection label={t("ribbonBar.previewMode.lyrics", "歌词")}>
 					<Grid columns="0fr 0fr" gap="2" gapY="1" flexGrow="1" align="center">
 						<Text wrap="nowrap" size="1">
@@ -83,7 +83,7 @@ export const PreviewModeRibbonBar = forwardRef<HTMLDivElement>(
 						/>
 					</Grid>
 				</RibbonSection>
-			</RibbonFrame>
+			</>
 		);
 	},
 );

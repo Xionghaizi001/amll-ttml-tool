@@ -635,6 +635,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	};
 
 	readonly formats: TrustedJsHostV0["formats"] = {
+		enableLocalizedTtml: () => ({ dispose() {} }),
 		register: (provider) => {
 			this.requireOwnNamespace(provider.formatId, "format provider");
 			if (provider.extensions.length === 0)
@@ -651,6 +652,17 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 
 	readonly views: TrustedJsHostV0["views"] = {
 		registerMode: (input) => this.modeRegistry.add(input.modeId, input),
+		registerRibbonBar: (viewId) => ({
+			viewId,
+			register: (input) => {
+				if (this.disposed) throw new Error("Plugin host is disposed");
+				this.requireOwnNamespace(input.id, "ribbon contribution");
+				return this.viewRegistry.add(input.id, {
+					...input,
+					kind: `${viewId}-ribbon`,
+				});
+			},
+		}),
 		registerView: (input) => {
 			if (this.disposed) throw new Error("Plugin host is disposed");
 			this.requireOwnNamespace(input.id, "trusted view");

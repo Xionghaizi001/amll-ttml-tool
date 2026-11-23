@@ -356,6 +356,8 @@ export interface TrustedJsFormatProviderV0 {
 
 export interface TrustedJsFormatsV0 {
 	register(provider: TrustedJsFormatProviderV0): DisposableV0;
+	/** Include all localized lyric tracks in native TTML output while this registration lives. */
+	enableLocalizedTtml(): DisposableV0;
 }
 
 /**
@@ -379,6 +381,23 @@ export interface TrustedJsI18nV0 {
 /** Host views are React components rendered by the application. */
 export type TrustedJsViewV0 = ComponentType;
 
+export interface TrustedJsRibbonBarItemV0 {
+	/** Must be prefixed with `<pluginId>.`. */
+	id: string;
+	title: LocalizedText;
+	view: TrustedJsViewV0;
+}
+
+/** A named Ribbon Bar registration point owned by a host view. */
+export interface TrustedJsRibbonBarRegistrationPointV0 {
+	/** The target view id, without the `-ribbon` suffix. */
+	readonly viewId: string;
+	/** Registers one labeled section and removes it with the returned handle. */
+	register(item: TrustedJsRibbonBarItemV0): DisposableV0;
+}
+
+export type TrustedJsRibbonBarKindV0 = `${string}-ribbon`;
+
 export interface TrustedJsModeV0 {
 	modeId: string;
 	title: LocalizedText;
@@ -396,12 +415,14 @@ export interface TrustedJsModeV0 {
 /**
  * `settings-view` pages are listed in the plugin manager sidebar below a
  * divider, ordered by localized `title` ascending.
+ * `<viewId>-ribbon` renders a labeled section in that view's Ribbon Bar.
  */
 export type TrustedJsTrustedViewKindV0 =
 	| "sidebar"
 	| "settings-view"
 	| "dialog-view"
-	| "titlebar-group";
+	| "titlebar-group"
+	| TrustedJsRibbonBarKindV0;
 
 export interface TrustedJsPanelViewV0 {
 	id: string;
@@ -485,6 +506,12 @@ export interface TrustedJsRomanizationV0 {
 /** Trusted-tier only: first-class pages and host view slots. */
 export interface TrustedJsViewsV0 {
 	registerMode(input: TrustedJsModeV0): DisposableV0;
+	/**
+	 * Gets the Ribbon Bar registration point belonging to a view. The built-in
+	 * `edit`, `sync`, and `preview` mode ids are available, as are ids exposed
+	 * by trusted-js modes and other host view containers.
+	 */
+	registerRibbonBar(viewId: string): TrustedJsRibbonBarRegistrationPointV0;
 	registerView(input: TrustedJsTrustedViewV0): DisposableV0;
 }
 

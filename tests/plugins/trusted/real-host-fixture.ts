@@ -275,6 +275,7 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 	});
 	return {
 		host: handle.host,
+		ports,
 		handle,
 		scope,
 		service,

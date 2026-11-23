@@ -35,7 +35,7 @@
 | 操作入口与调用 | commands.register / execute、menus.register、titleBarActions.register | [命令和菜单](./plugin-development-guide.md#6-命令菜单与标题栏) |
 | 简单参数输入、通知 | ui.showForm / notify | [表单](./plugin-development-guide.md#7-表单通知与视图) |
 | 侧栏、设置页、对话框、附加标记、词编辑器 | views.registerView、ui.openView / closeView | [视图](./plugin-development-guide.md#7-表单通知与视图) |
-| 自定义编辑模式 | views.registerMode | [模式](./plugin-development-guide.md#7-表单通知与视图) |
+| 自定义编辑模式和 Ribbon 项目 | views.registerMode、views.registerRibbonBar | [模式与 Ribbon](./plugin-development-guide.md#7-表单通知与视图) |
 | 复用多选、拖拽和右键菜单 | editor.useLineList / LineContextMenu | [编辑器](./plugin-development-guide.md#7-表单通知与视图) |
 | 只读播放状态 | audio.getState / onChanged | [音频](./plugin-development-guide.md#8-音频与-bpm) |
 | 节拍显示、输入和校准 | bpm.connect / setTapMode / getTapKeyLabel / applyCalibration / getState / onChanged / setScale / setFollowPlaybackRate / setShowBeatLines / tap / reset | [BPM 全部方法](./plugin-development-guide.md#8-音频与-bpm) |

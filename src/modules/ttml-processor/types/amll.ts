@@ -1,3 +1,5 @@
+import type { PluginLocalizedLyricsV0 } from "@amll-ttml-tool/plugin-api";
+
 export interface LyricWordBase {
 	startTime: number;
 	endTime: number;
@@ -15,6 +17,7 @@ export interface AmllLyricWord {
 }
 
 export interface AmllLyricLine {
+	localized?: PluginLocalizedLyricsV0;
 	words: AmllLyricWord[];
 	translatedLyric: string;
 	romanLyric: string;

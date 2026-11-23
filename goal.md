@@ -27,7 +27,7 @@
 必须保留的实现区别：
 
 - trusted-js 加载器直接调用 activate；manifest 的 activationEvents 尚不驱动延迟激活，声明贡献不能替代实际 handler/view/provider 注册。
-- `registerToolbar` 是内部 ExtensionScope 接口，不是当前公开 host 方法；toolbar.edit/toolbar.sync 的协议位置不能证明 Ribbon 已渲染贡献。自定义模式的 ribbonView 已可用，与通用 Ribbon 插槽不同。
+- `registerToolbar` 是内部 ExtensionScope 接口，不是当前公开 host 方法；toolbar.edit/toolbar.sync 的协议位置不能证明 Ribbon 已渲染贡献。Ribbon 项目使用 `views.registerRibbonBar(viewId)`，兼容旧的 `*-ribbon` 视图类型；自定义模式和内置 edit/sync/preview 视图都按视图 ID 提供注册点。
 - sidebar.panel 只有菜单位置定义，没有菜单渲染入口；React 侧栏使用 views.registerView。
 - selection.onChanged 已接通，不再将“选区变化不可订阅”列为缺口；协议中的独立 document.undo/redo 事件仍不能当作已开放订阅接口。
 - 分词算法与配置仍由宿主经 segmentation 端口提供；外置 UI 不等于算法 provider 已外置。

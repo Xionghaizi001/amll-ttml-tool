@@ -443,13 +443,42 @@ export const PLUGIN_MANIFEST_SCHEMA = {
 	],
 } satisfies JsonSchema;
 
-const documentDefs = {
-	ruby: {
-		type: "object",
-		required: ["text", "startTime", "endTime"],
-		properties: { text: { type: "string" }, startTime: time, endTime: time },
-		additionalProperties: false,
+const timedText = {
+	type: "object",
+	required: ["text", "startTime", "endTime"],
+	properties: { text: { type: "string" }, startTime: time, endTime: time },
+	additionalProperties: false,
+} satisfies JsonSchema;
+const language = { type: "string", minLength: 1 } as const;
+const lyricTrack = (value: JsonSchema): JsonSchema => ({
+	type: "object",
+	required: ["alternatives"],
+	properties: {
+		activeLanguage: language,
+		alternatives: {
+			type: "array",
+			items: {
+				type: "object",
+				required: ["language", "value"],
+				properties: { language, value },
+				additionalProperties: false,
+			},
+		},
 	},
+	additionalProperties: false,
+});
+const localizedLyrics = {
+	type: "object",
+	properties: {
+		translation: lyricTrack({ type: "string" }),
+		romanization: lyricTrack({ type: "string" }),
+		wordRomanization: lyricTrack({ type: "array", items: timedText }),
+	},
+	additionalProperties: false,
+} satisfies JsonSchema;
+
+const documentDefs = {
+	ruby: timedText,
 	word: {
 		type: "object",
 		required: ["id", "text", "startTime", "endTime", "emptyBeat", "romanText"],
@@ -488,6 +517,7 @@ const documentDefs = {
 			startTime: time,
 			endTime: time,
 			ignoreSync: { type: "boolean" },
+			localized: localizedLyrics,
 		},
 		additionalProperties: false,
 	},
@@ -541,6 +571,7 @@ const linePatchProperties = {
 	startTime: time,
 	endTime: time,
 	ignoreSync: { type: "boolean" },
+	localized: localizedLyrics,
 };
 const wordPatchProperties = {
 	text: { type: "string" },

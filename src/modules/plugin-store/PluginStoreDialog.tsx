@@ -448,6 +448,7 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 		items.map((item) => {
 			const disableable = item.id !== NON_DISABLEABLE_PLUGIN_ID;
 			const trusted = item.trustedJs;
+			const canToggle = disableable || (!item.enabled && trusted?.status === "crash-disabled");
 			const removable =
 				item.source !== "builtin" || Boolean(trusted?.hasInstalledPackage);
 			const overrides = item.kind === "function" ? overriddenBy(item.id) : [];
@@ -592,9 +593,9 @@ export const PluginManager = ({ onBack }: { onBack(): void }) => {
 								variant="soft"
 								color={item.enabled ? "gray" : undefined}
 								aria-label={`${item.name} ${item.enabled ? t("pluginStore.disable", "禁用") : t("pluginStore.enable", "启用")}`}
-								disabled={busy !== null || item.theme?.safeMode || !disableable}
+								disabled={busy !== null || item.theme?.safeMode || !canToggle}
 								title={
-									!disableable
+									!canToggle
 										? t(
 												"pluginStore.requiredPlugin",
 												"此插件为必需插件，不能禁用",

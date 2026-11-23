@@ -16,6 +16,8 @@ import type {
 	JsError,
 	TtmlToAmllOptions,
 } from "./types";
+import type { TTMLResult } from "./types/ttml";
+import { applyLocalizedLyrics, readLocalizedLyrics } from "./localized-lyrics";
 import {
 	amllToTtml as rawAmllToTtml,
 	amllToTtmlResult as rawAmllToTtmlResult,
@@ -54,6 +56,33 @@ export function getDefaultGeneratorConfig(): Partial<GeneratorConfig> {
 			globalStore.get(translationOutputModeAtom) ===
 			TranslationOutputMode.AppleMusic,
 	};
+}
+
+export function importTTMLDocument(content: string): Result<AmllLyricResult, JsError> {
+	const parsed = service.parseTTML(content) as Result<TTMLResult, JsError>;
+	if (!parsed.success) return parsed;
+	const converted = service.importTtmlResult(parsed.data) as Result<AmllLyricResult, JsError>;
+	if (!converted.success) return converted;
+	const { language, timingMode } = parsed.data.metadata;
+	if (language) converted.data.metadata.push({ key: "language", value: [language] });
+	if (timingMode) converted.data.metadata.push({ key: "timingMode", value: [timingMode] });
+	readLocalizedLyrics(parsed.data, converted.data.lyricLines);
+	return converted;
+}
+
+export function exportTTMLDocument(
+	document: TTMLLyric,
+	includeLocalized: boolean,
+): Result<string, JsError> {
+	const amll = ttmlLyricToAmllResult(document);
+	if (!includeLocalized || !document.lyricLines.some((line) => line.localized))
+		return amllToTTML(amll);
+
+	const converted = amllToTTMLResult(amll) as Result<TTMLResult, JsError>;
+	if (!converted.success) return converted;
+	const restoreLanguages = applyLocalizedLyrics(converted.data, document.lyricLines);
+	const output = generateTTML(converted.data, getDefaultGeneratorConfig());
+	return output.success ? { success: true, data: restoreLanguages(output.data) } : output;
 }
 
 export const parseTTML = service.parseTTML as (

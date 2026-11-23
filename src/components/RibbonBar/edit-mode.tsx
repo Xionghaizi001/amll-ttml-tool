@@ -52,7 +52,7 @@ import { usePluginSidebarViews } from "$/plugins/ui/plugin-sidebar-views";
 import { openSidebarTabsAtom, toggleTabAtom } from "$/states/sidebar.ts";
 import { type LyricLine, type LyricWord, newLyricLine } from "$/types/ttml";
 import { msToTimestamp, parseTimespan } from "$/utils/timestamp.ts";
-import { RibbonFrame, RibbonSection } from "./common";
+import { RibbonSection } from "./common";
 
 const MULTIPLE_VALUES = Symbol("multiple-values");
 
@@ -732,7 +732,7 @@ const AuxiliaryDisplayField: FC = () => {
 };
 
 export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
-	(_props, ref) => {
+	(_props, _ref) => {
 		const openTabs = useAtomValue(openSidebarTabsAtom);
 		const toggleTab = useSetAtom(toggleTabAtom);
 		const pluginSidebarViews = usePluginSidebarViews();
@@ -740,7 +740,7 @@ export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 		const { t, i18n } = useTranslation();
 
 		return (
-			<RibbonFrame ref={ref}>
+			<>
 				<RibbonSection label={t("ribbonBar.editMode.new", "新建")}>
 					<Grid columns="1" gap="1" gapY="1" flexGrow="1" align="center">
 						<Button
@@ -923,7 +923,7 @@ export const EditModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 						))}
 					</Flex>
 				</RibbonSection>
-			</RibbonFrame>
+			</>
 		);
 	},
 );

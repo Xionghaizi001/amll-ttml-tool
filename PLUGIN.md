@@ -632,7 +632,7 @@ slot：app-root、background-layer、title-bar、ribbon-bar、sidebar、lyric-ed
 ### 13.6 trusted-js SDK 合同要点
 
 - 分包 `packages/plugin-sdk-js`（`@amll-ttml-tool/plugin-sdk-js`，`./testing` 子路径导出 `MockTrustedJsHost` 与 `createTrustedJsHostUnderTest`）。不走 pnpm workspace，靠 tsconfig paths 与 Vite/Vitest alias 解析；React 只允许 `import type`。`pnpm plugin:sdk:check` 证明可脱离宿主编译。
-- `TrustedJsHostV0`：`document.readSnapshot()` 返回含 ruby 的 `PluginDocumentV0`；`revision` 为 getter；`applyEdit(ops, label, { expectedRevision? })` 省略 expectedRevision 即不校验冲突；`onChanged` 事件含 `sourcePluginId`；`selection.get()` 只读并有 `selection.onChanged`；`project.getInfo()` 只读，`project.importDocument(document, label)` 走“打开文件”的提交路径（未保存确认、项目 ID、默认作者元数据、保存文件名与清空选区，一个可撤销事务；用户保留当前文档时返回 `cancelled`）；`i18n.t/locale/onLocaleChanged` 读取包内字符串表；`commands`/`menus`/`titleBarActions`/`formats`/`views` 均是 ExtensionScope 薄封装；formats provider 以投影转换（importer 返回 `NewLineV0[]` + metadata，宿主分配 id）；`storage.kv` 直读写 `amll-extensions/plugin-kv` 命名空间；`views.registerMode` 经 `registerHostMode`；`views.registerView` 的 `dialog-view` 可带 `size`（与表单同档，另有 `full`）；`sidebar` 成为侧边栏标签页，编辑模式 ribbon“视图”区按 title 生成开关，打开状态按 contribution id 持久化，贡献消失时隐藏、重新注册后恢复。宿主 import map 共享 React 19.2.7 与 `@radix-ui/themes` 3.3.0，二者版本属于 trusted-js 运行合同，升级须同步 toolkit 白名单并重新验证出厂插件。
+- `TrustedJsHostV0`：`document.readSnapshot()` 返回含 ruby 的 `PluginDocumentV0`；`revision` 为 getter；`applyEdit(ops, label, { expectedRevision? })` 省略 expectedRevision 即不校验冲突；`onChanged` 事件含 `sourcePluginId`；`selection.get()` 只读并有 `selection.onChanged`；`project.getInfo()` 只读，`project.importDocument(document, label)` 走“打开文件”的提交路径（未保存确认、项目 ID、默认作者元数据、保存文件名与清空选区，一个可撤销事务；用户保留当前文档时返回 `cancelled`）；`i18n.t/locale/onLocaleChanged` 读取包内字符串表；`commands`/`menus`/`titleBarActions`/`formats`/`views` 均是 ExtensionScope 薄封装；formats provider 以投影转换（importer 返回 `NewLineV0[]` + metadata，宿主分配 id）；`storage.kv` 直读写 `amll-extensions/plugin-kv` 命名空间；`views.registerMode` 经 `registerHostMode`；`views.registerRibbonBar(viewId)` 提供可复用的 `<viewId>-ribbon` 注册点，内置 edit/sync/preview 视图和其他 trusted-js mode 均可挂载 Ribbon 项目；旧 `views.registerView({ kind: "edit-ribbon" })` 保持兼容；`views.registerView` 的 `dialog-view` 可带 `size`（与表单同档，另有 `full`）；`sidebar` 成为侧边栏标签页，编辑模式 ribbon“视图”区按 title 生成开关，打开状态按 contribution id 持久化，贡献消失时隐藏、重新注册后恢复。宿主 import map 共享 React 19.2.7 与 `@radix-ui/themes` 3.3.0，二者版本属于 trusted-js 运行合同，升级须同步 toolkit 白名单并重新验证出厂插件。
 - 宿主共享服务 `src/plugins/adapters/host-services.ts` 接入 trusted-js 宿主，保证事务、revision 冲突、来源标记与 KV 命名空间。`createTrustedJsHost` 为端口注入的纯工厂，可在 Node 中与 `EditorDocumentService` 组成真实宿主。
 - 加载合同：`createHost({ pluginId, scope, signal })` 返回 handle；`activate({ pluginId, host, signal })` 返回 cleanup；unload 顺序固定为 abort → cleanup → host handle dispose → scope dispose；activation 抛错同样 abort 并全清理。
 - 合同测试入口 `runHostContractTests` 由 MockTrustedJsHost 与真实 trusted-js 宿主共用。
@@ -754,6 +754,10 @@ Surface key 使用 JSON Pointer 转义（`~` → `~0`，`/` → `~1`），最长
 
 API/SDK tarball 已同步至 Ruby 与 toolkit vendor；旧插件仍使用各自锁定 SDK，需新接口的插件升级时同步。验证入口为插件 `pnpm test`、宿主 `tests/plugins/trusted/{ruby-ports,migrated-artifacts}.test.ts`、`tests/modules/lyric-editor/ruby-patch.test.ts` 和 `tests/plugins/browser/ruby.browser-check.mjs`。远端发布及原生平台验收仍后置。
 
+
+### 多语言歌词出厂插件
+
+插件集合中的 `builtin.lyric-i18n` 通过 `views.registerRibbonBar("edit")` 在编辑模式功能区切换或快速添加逐行翻译、逐行音译和逐字音译的展示语言。「工具 → 多语言歌词」也提供带语言标签的纯文本导入。SDK 的 `PluginLineV0.localized` 保存备用轨道，当前语言沿用原有编辑字段。`host.formats.enableLocalizedTtml()` 在插件注册有效期间启用原生 TTML 多轨输出，禁用插件后恢复单语言保存和导出。
 
 ### LRCLIB 出厂插件
 

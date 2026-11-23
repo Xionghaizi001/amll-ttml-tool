@@ -543,6 +543,10 @@ export const createTrustedJsHost = (
 			},
 		},
 		formats: {
+			enableLocalizedTtml: () => {
+				assertActive();
+				return scope.enableLocalizedTtml();
+			},
 			register: (provider) => {
 				assertActive();
 				const { importer, exporter } = provider;
@@ -579,6 +583,17 @@ export const createTrustedJsHost = (
 			registerMode: (input) => {
 				assertActive();
 				return ports.registerMode(scope, input);
+			},
+			registerRibbonBar: (viewId) => {
+				assertActive();
+				const point = scope.registerRibbonBar(viewId);
+				return {
+					viewId,
+					register: (input) => {
+						assertActive();
+						return point.register(input);
+					},
+				};
 			},
 			registerView: (input) => {
 				assertActive();

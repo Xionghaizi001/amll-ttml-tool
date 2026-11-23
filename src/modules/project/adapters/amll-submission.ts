@@ -1,11 +1,12 @@
 import { LyricSubmissionService } from "$/application/project";
-import { amllToTTML, ttmlLyricToAmllResult } from "$/modules/ttml-processor";
+import { exportTTMLDocument } from "$/modules/ttml-processor";
 import { FetchHttpClient } from "$/platform/network/FetchHttpClient";
+import { extensionRegistry } from "$/plugins/adapters/extension-host";
 
 export const amllSubmissionService = new LyricSubmissionService(
 	{
 		generate(document) {
-			return amllToTTML(ttmlLyricToAmllResult(document));
+			return exportTTMLDocument(document, extensionRegistry.localizedTtmlEnabled);
 		},
 	},
 	new FetchHttpClient(),

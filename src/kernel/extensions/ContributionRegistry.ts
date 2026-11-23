@@ -82,6 +82,7 @@ export interface TrustedViewContributionRecord<TView = unknown>
 		| "settings-view"
 		| "dialog-view"
 		| "titlebar-group"
+		| `${string}-ribbon`
 		| "word-editor"
 		| "word-adornment"
 		| "line-adornment";
@@ -176,6 +177,9 @@ const TRUSTED_VIEW_KINDS = new Set([
 	"line-adornment",
 ]);
 
+const isTrustedViewKind = (kind: string): boolean =>
+	TRUSTED_VIEW_KINDS.has(kind) || kind.endsWith("-ribbon");
+
 class DisposableStore implements Disposable {
 	private readonly entries = new Set<Disposable>();
 	private disposed = false;
@@ -209,7 +213,7 @@ export class ContributionRegistry<TView = unknown> {
 		if (this.contributions.has(record.id))
 			throw new Error(`Contribution ${record.id} is already registered`);
 		if (
-			(TRUSTED_VIEW_KINDS.has(record.kind) || record.kind === "mode") &&
+			(isTrustedViewKind(record.kind) || record.kind === "mode") &&
 			!record.owner.trusted
 		)
 			throw new Error(
@@ -433,14 +437,7 @@ export interface ExtensionScope<TView = unknown> extends Disposable {
 	}): Disposable;
 	registerTrustedView(input: {
 		id: string;
-		kind:
-			| "sidebar"
-			| "settings-view"
-			| "dialog-view"
-			| "titlebar-group"
-			| "word-editor"
-			| "word-adornment"
-			| "line-adornment";
+		kind: TrustedViewContributionRecord<TView>["kind"];
 		title: LocalizedText;
 		view: TView;
 		titleBarSlot?: "before-title" | "after-title";
@@ -453,6 +450,13 @@ export interface ExtensionScope<TView = unknown> extends Disposable {
 		): PluginWordPatchV0 | undefined;
 		size?: "small" | "medium" | "large" | "full";
 	}): Disposable;
+	registerRibbonBar(viewId: string): {
+		register(input: {
+			id: string;
+			title: LocalizedText;
+			view: TView;
+		}): Disposable;
+	};
 	registerMode(input: {
 		id?: string;
 		modeId: string;
@@ -466,6 +470,7 @@ export interface ExtensionScope<TView = unknown> extends Disposable {
 		hideSidebar?: boolean;
 	}): Disposable;
 	registerTitleBarAction(input: TitleBarActionContribution): Disposable;
+	enableLocalizedTtml(): Disposable;
 	registerFormatProvider(input: {
 		id?: string;
 		formatId: string;
@@ -492,6 +497,7 @@ export interface ExtensionScope<TView = unknown> extends Disposable {
 }
 
 export class ExtensionRegistry<TView = unknown> {
+	private readonly localizedTtml = new Set<Disposable>();
 	private readonly eventListeners = new Map<
 		string,
 		Set<{ owner: ContributionOwner; listener: (payload: unknown) => void }>
@@ -503,6 +509,10 @@ export class ExtensionRegistry<TView = unknown> {
 	) {
 		// Command titles are override-backed getters; tell command consumers too.
 		contributions.overrides.subscribe(() => commands.notifyEnablementChanged());
+	}
+
+	get localizedTtmlEnabled(): boolean {
+		return this.localizedTtml.size > 0;
 	}
 
 	createScope(owner: ContributionOwner): ExtensionScope<TView> {
@@ -610,6 +620,18 @@ export class ExtensionRegistry<TView = unknown> {
 					this.contributions.register({ ...input, owner }),
 				);
 			},
+			registerRibbonBar: (viewId) => ({
+				register: (input) => {
+					requireOwnNamespace(input.id, "ribbon contribution");
+					return disposables.add(
+						this.contributions.register({
+							...input,
+							kind: `${viewId}-ribbon`,
+							owner,
+						}),
+					);
+				},
+			}),
 			registerMode: (input) =>
 				disposables.add(
 					this.contributions.register({
@@ -647,6 +669,12 @@ export class ExtensionRegistry<TView = unknown> {
 						),
 					),
 				);
+			},
+			enableLocalizedTtml: () => {
+				if (!owner.trusted) throw new Error("Localized TTML requires a trusted plugin");
+				const registration = { dispose: () => { this.localizedTtml.delete(registration); } };
+				this.localizedTtml.add(registration);
+				return disposables.add(registration);
 			},
 			registerFormatProvider: (input) => {
 				requireOwnNamespace(input.formatId, "format provider");

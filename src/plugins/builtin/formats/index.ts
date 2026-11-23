@@ -39,7 +39,11 @@ let registered = false;
 export const ensureBuiltinFormatsRegistered = (): void => {
 	if (registered) return;
 	registered = true;
-	const scope = extensionRegistry.createScope({
+	registerBuiltinFormats(extensionRegistry);
+};
+
+export function registerBuiltinFormats(registry: typeof extensionRegistry): void {
+	const scope = registry.createScope({
 		kind: "builtin",
 		id: "core.formats",
 		trusted: true,
@@ -53,8 +57,8 @@ export const ensureBuiltinFormatsRegistered = (): void => {
 		order: 100,
 		hostNative: true,
 		importer: async ({ text, fileName }) => {
-			const { ttmlToAmll } = await import("$/modules/ttml-processor");
-			const result = ttmlToAmll(text);
+			const { importTTMLDocument } = await import("$/modules/ttml-processor");
+			const result = importTTMLDocument(text);
 			if (!result.success)
 				throw surfaceTtmlError(
 					result.error,
@@ -64,10 +68,8 @@ export const ensureBuiltinFormatsRegistered = (): void => {
 			return normalizeAmllLyricResult(result.data);
 		},
 		exporter: async ({ lyric }) => {
-			const { amllToTTML, ttmlLyricToAmllResult } = await import(
-				"$/modules/ttml-processor"
-			);
-			const result = amllToTTML(ttmlLyricToAmllResult(lyric));
+			const { exportTTMLDocument } = await import("$/modules/ttml-processor");
+			const result = exportTTMLDocument(lyric, registry.localizedTtmlEnabled);
 			if (!result.success)
 				throw surfaceTtmlError(result.error, "Error when generating TTML");
 			return result.data;
@@ -84,4 +86,4 @@ export const ensureBuiltinFormatsRegistered = (): void => {
 				prepareLyricLinesForExport(lyric.lyricLines),
 			),
 	});
-};
+}

@@ -43,6 +43,7 @@ export const toPluginDocument = (
 		startTime: line.startTime,
 		endTime: line.endTime,
 		ignoreSync: line.ignoreSync,
+		...(line.localized && { localized: structuredClone(line.localized) }),
 	})),
 	metadata: document.metadata.map((entry) => ({
 		key: entry.key,
@@ -100,6 +101,7 @@ const patchLine = (line: LyricLine, patch: PluginLinePatchV0): void => {
 	if (patch.startTime !== undefined) line.startTime = patch.startTime;
 	if (patch.endTime !== undefined) line.endTime = patch.endTime;
 	if (patch.ignoreSync !== undefined) line.ignoreSync = patch.ignoreSync;
+	if (patch.localized !== undefined) line.localized = structuredClone(patch.localized);
 };
 
 export interface PluginOpIdAllocator {
@@ -143,6 +145,7 @@ const createLine = (line: NewLineV0, ids: PluginOpIdAllocator): LyricLine => {
 		startTime: line.startTime,
 		endTime: line.endTime,
 		ignoreSync: line.ignoreSync,
+		...(line.localized && { localized: structuredClone(line.localized) }),
 	};
 };
 

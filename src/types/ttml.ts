@@ -13,6 +13,7 @@ import type {
 	LyricLine as AMLLLyricLine,
 	LyricWord as AMLLLyricWord,
 } from "@applemusic-like-lyrics/lyric";
+import type { PluginLocalizedLyricsV0 } from "@amll-ttml-tool/plugin-api";
 import { uid } from "uid";
 
 export interface TTMLMetadata {
@@ -66,6 +67,7 @@ export interface LyricLine extends AMLLLyricLine {
 	startTime: number;
 	endTime: number;
 	ignoreSync: boolean;
+	localized?: PluginLocalizedLyricsV0;
 	/**
 	 * @description 用于记录时间链接前的原始时间值，便于取消链接时恢复
 	 */

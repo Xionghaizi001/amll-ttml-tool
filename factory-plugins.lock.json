@@ -72,6 +72,12 @@
       "version": "1.0.1",
       "sha256": "e2ecb2fe99845a2a980e7f319b7b8d5ae6de3f2626c7dd986a6c43189e15d82a",
       "source": "vendor/plugin-store/e2ecb2fe99845a2a980e7f319b7b8d5ae6de3f2626c7dd986a6c43189e15d82a.zip"
+    },
+    {
+      "id": "builtin.lyric-i18n",
+      "version": "1.0.0",
+      "sha256": "cd1e74b36adae148baf0f6afea87d8acea0beccdf6c43d8aaaf7e3396271a046",
+      "source": "vendor/plugin-store/cd1e74b36adae148baf0f6afea87d8acea0beccdf6c43d8aaaf7e3396271a046.zip"
     }
   ]
 }

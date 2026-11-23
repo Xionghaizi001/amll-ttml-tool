@@ -248,7 +248,7 @@ host.ui.closeView(`${pluginId}.dialog`);
 
 `host.ui.notify` 必须在 manifest 的 `capabilities` 中声明 `"ui.notify"`（通知权限）。未声明时通知会被静默丢弃；开发加载的插件会弹框提示缺少权限。通知统一交给出厂插件 `builtin.notification-center`：默认一次性弹出且隐藏通知中心按钮，也可在一级“通知”设置中改为仅收纳；页面位于个性化与关于之间，并可关闭受管来源，关闭后两种显示方式均不展示该来源通知。插件未加载或处理失败时回退到弹出通知。该规则约束 SDK 通知入口，不构成 trusted-js 的沙箱。
 
-注册返回 `DisposableV0`。面板类型为 `sidebar`、`settings-view`、`dialog-view`、`titlebar-group`；设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 后显示为一级设置项，并从插件管理侧栏移除。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。`size` 仅用于 dialog-view，可为 small/medium/large/full。
+注册返回 `DisposableV0`。面板类型为 `sidebar`、`settings-view`、`dialog-view`、`titlebar-group`，以及兼容旧代码的 `*-ribbon`。设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 后显示为一级设置项，并从插件管理侧栏移除。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。`size` 仅用于 dialog-view，可为 small/medium/large/full。
 
 标题栏 React 视图使用通用 SDK 槽位接口（任何已获准运行的 trusted-js 插件均可使用）：
 
@@ -272,6 +272,36 @@ host.ui.openSettings(`${pluginId}.settings`);
 host.views.registerView({
   id: `${pluginId}.dialog`, kind: "dialog-view", title: "示例对话框", size: "medium",
   view: () => <p>你好</p>,
+});
+```
+
+Ribbon Bar 注册点按视图 ID 命名，内置的 `edit`、`sync`、`preview` 三个视图都提供注册点。其他 trusted-js mode 或宿主视图也可使用自己的视图 ID。宿主显示本地化标题，按注册顺序挂载视图，插件卸载时自动移除区块。
+
+```tsx
+const ribbon = host.views.registerRibbonBar("edit");
+ribbon.register({
+  id: `${pluginId}.ribbon`, title: "示例工具",
+  view: () => <button type="button" onClick={run}>执行</button>,
+});
+```
+
+`registerRibbonBar("custom.view")` 返回的对象可由注册该视图的插件保存并复用，其他插件只要知道这个视图 ID 也可注册项目。旧的 `host.views.registerView({ kind: "edit-ribbon", ... })` 仍受支持，新的代码应使用注册点接口。
+
+自定义 trusted-js mode 使用自己的 `modeId` 作为注册点名称。注册点不需要和 mode 在同一个调用中创建，贡献会随插件卸载自动移除。
+
+```tsx
+const modeId = `${pluginId}.review`;
+const ribbon = host.views.registerRibbonBar(modeId);
+host.views.registerMode({
+  modeId,
+  title: "审阅",
+  mainView: ReviewView,
+  ribbonView: ReviewRibbon,
+});
+ribbon.register({
+  id: `${pluginId}.review-tools`,
+  title: "审阅工具",
+  view: ReviewTools,
 });
 ```
 

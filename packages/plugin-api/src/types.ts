@@ -212,6 +212,19 @@ export interface PluginWordV0 {
 	ruby?: PluginRubySegmentV0[];
 }
 
+export interface PluginLyricTrackV0<T> {
+	/** The language currently edited through the ordinary line or word fields. */
+	activeLanguage?: string;
+	/** Stored values for the other languages. Use "und" for untagged lyrics. */
+	alternatives: { language: string; value: T }[];
+}
+
+export interface PluginLocalizedLyricsV0 {
+	translation?: PluginLyricTrackV0<string>;
+	romanization?: PluginLyricTrackV0<string>;
+	wordRomanization?: PluginLyricTrackV0<PluginRubySegmentV0[]>;
+}
+
 export interface PluginLineV0 {
 	id: string;
 	words: PluginWordV0[];
@@ -222,6 +235,7 @@ export interface PluginLineV0 {
 	startTime: number;
 	endTime: number;
 	ignoreSync: boolean;
+	localized?: PluginLocalizedLyricsV0;
 }
 
 export interface PluginMetadataEntryV0 {

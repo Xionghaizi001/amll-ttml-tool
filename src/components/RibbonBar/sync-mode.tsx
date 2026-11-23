@@ -42,7 +42,7 @@ import {
 } from "$/states/keybindings.ts";
 import { bgLyricIgnoreSyncAtom } from "$/states/main.ts";
 import { KeyBinding } from "../KeyBinding/index.tsx";
-import { RibbonFrame, RibbonSection } from "./common";
+import { RibbonSection } from "./common";
 
 const EmptyBeatField = () => {
 	const [currentEmptyBeat, setCurrentEmptyBeat] = useAtom(currentEmptyBeatAtom);
@@ -71,7 +71,7 @@ const EmptyBeatField = () => {
 };
 
 export const SyncModeRibbonBar: FC = forwardRef<HTMLDivElement>(
-	(_props, ref) => {
+	(_props, _ref) => {
 		const [visualizeTimestampUpdate, setVisualizeTimestampUpdate] = useAtom(
 			visualizeTimestampUpdateAtom,
 		);
@@ -96,7 +96,7 @@ export const SyncModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 		const { t } = useTranslation();
 
 		return (
-			<RibbonFrame ref={ref}>
+			<>
 				<RibbonSection
 					label={t("ribbonBar.syncMode.currentEmptyBeat", "当前空拍")}
 				>
@@ -240,7 +240,7 @@ export const SyncModeRibbonBar: FC = forwardRef<HTMLDivElement>(
 						</Grid>
 					</Flex>
 				</RibbonSection>
-			</RibbonFrame>
+			</>
 		);
 	},
 );
