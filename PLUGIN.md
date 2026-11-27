@@ -243,7 +243,7 @@ Contribution 不是任意 UI 注入。trusted-js 通过 SDK 注册声明式 cont
 | `lyrics.core` | 读取投影、选择与基本编辑 | 文档与选择 API 可用 |
 | `lyrics.ruby` | 读取和修改 ruby | 投影当前包含 ruby |
 | `lyrics.format` | 文本与歌词投影转换 | `formats.register` |
-| `ui.notify` | 纯文本通知 | `ui.notify` |
+| `ui.notify` | 分级通知，可附带命令按钮、进度和常驻状态 | `ui.notify` |
 | `ui.form` | 声明式表单 | `ui.showForm` |
 | `storage.kv` | 插件命名空间 KV | `storage.kv` |
 | `network.http` | 无凭据匿名 HTTP；必须同时声明 `storage.kv`，将网络资源放入插件自己的 IndexedDB 空间 | `network.request` |

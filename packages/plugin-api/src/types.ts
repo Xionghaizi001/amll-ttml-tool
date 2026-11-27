@@ -299,11 +299,28 @@ export interface ApplyEditResult {
 	appliedOps: number;
 }
 
+export interface NotificationAction {
+	/** The visible label, or the accessible name of an icon button. */
+	label: string;
+	/** Optional icon glyph. The button displays only the icon when supplied. */
+	icon?: string;
+	commandId: string;
+	args?: JsonValue;
+}
+
 export interface NotifyParams {
 	level: "info" | "success" | "warning" | "error";
 	message: string;
 	detail?: string;
 	timeoutMs?: number;
+	/** Sending again with the same ID replaces the notification within this source. */
+	id?: string;
+	actions?: readonly NotificationAction[];
+	/** A fraction between 0 and 1, inclusive. */
+	progress?: number;
+	persistent?: boolean;
+	/** Allows users to clear a persistent notification once it reaches 1. */
+	clearOnComplete?: boolean;
 }
 
 export type PluginErrorCode =

@@ -246,7 +246,28 @@ host.ui.closeView(`${pluginId}.dialog`);
 
 ### `host.views.registerView(input)`
 
-`host.ui.notify` 必须在 manifest 的 `capabilities` 中声明 `"ui.notify"`（通知权限）。未声明时通知会被静默丢弃；开发加载的插件会弹框提示缺少权限。通知统一交给出厂插件 `builtin.notification-center`：默认一次性弹出且隐藏通知中心按钮，也可在一级“通知”设置中改为仅收纳；页面位于个性化与关于之间，并可关闭受管来源，关闭后两种显示方式均不展示该来源通知。插件未加载或处理失败时回退到弹出通知。该规则约束 SDK 通知入口，不构成 trusted-js 的沙箱。
+`host.ui.notify` 要求在 manifest 的 `capabilities` 中声明 `"ui.notify"`。缺少权限时通知会被丢弃，开发加载的插件会收到提示。普通通知默认一次性弹出，也可在一级“通知”设置中改为收纳到通知中心。带按钮、进度或常驻属性的通知会直接进入通知中心。关闭通知来源同时影响两种显示方式。通知中心插件未加载或处理失败时，宿主回退到弹窗。
+
+通知支持 `info`、`warning`、`error` 和 `success` 四个级别。宿主内可用通知适配器的 `notify` 发送同样的参数。
+
+```ts
+host.ui.notify({
+  id: "import-job",
+  level: "info",
+  message: "正在导入",
+  progress: 0.4,
+  persistent: true,
+  clearOnComplete: true,
+  actions: [
+    { label: "查看详情", commandId: "example.import.openDetails" },
+    { label: "重试", icon: "↻", commandId: "example.import.retry", args: { job: 1 } },
+  ],
+});
+```
+
+- 一条通知最多有三个按钮。传入 `icon` 字符时显示图标，`label` 同时提供可访问名称。点击会执行已注册的应用或插件命令，沿用发送方调用 `host.commands.execute` 的依赖、启用状态与生命周期规则。
+- `progress` 取值为 0 到 1。同一来源以相同 `id` 再次发送时，会用新参数替换原条目，因此每次更新都要带上希望保留的选项。
+- `persistent: true` 可搭配任意级别、按钮和进度。常驻通知只在本次会话内保留，默认无法清除。若同时设置 `clearOnComplete: true`，进度达到 1 后可以手动清除。
 
 注册返回 `DisposableV0`。面板类型为 `sidebar`、`settings-view`、`dialog-view`、`titlebar-group`，以及兼容旧代码的 `*-ribbon`。设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 后显示为一级设置项，并从插件管理侧栏移除。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。`size` 仅用于 dialog-view，可为 small/medium/large/full。
 

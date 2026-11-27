@@ -126,6 +126,7 @@ export interface TrustedJsHostPorts {
 			pluginId: string;
 			capabilities: readonly Capability[];
 			development?: boolean;
+			executeCommand: TrustedJsHostV0["commands"]["execute"];
 		},
 	): void;
 	registerNotificationHandler: (
@@ -197,6 +198,12 @@ export const createTrustedJsHost = (
 		pluginId,
 		capabilities: [...capabilities],
 		development,
+		executeCommand: async (id: string, args?: JsonValue) => {
+			assertActive();
+			const result = await ports.executeCommand(id, args);
+			assertActive();
+			return result;
+		},
 	};
 	const unsubscribers = new Set<() => void>();
 	const lifecycle = new AbortController();
@@ -416,12 +423,7 @@ export const createTrustedJsHost = (
 			},
 		},
 		commands: {
-			execute: async (id, args) => {
-				assertActive();
-				const result = await ports.executeCommand(id, args);
-				assertActive();
-				return result;
-			},
+			execute: notificationSource.executeCommand,
 			register: (input) => {
 				assertActive();
 				const enablement =

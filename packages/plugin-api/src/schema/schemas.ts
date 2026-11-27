@@ -678,6 +678,7 @@ export const LYRICS_APPLY_EDIT_SCHEMA = {
 } satisfies JsonSchema;
 
 export const NOTIFY_PARAMS_SCHEMA = {
+	$defs: { jsonValue: PLUGIN_DOCUMENT_SCHEMA.$defs.jsonValue },
 	type: "object",
 	required: ["level", "message"],
 	properties: {
@@ -685,6 +686,25 @@ export const NOTIFY_PARAMS_SCHEMA = {
 		message: { type: "string", minLength: 1, maxLength: 4096 },
 		detail: { type: "string", maxLength: 16384 },
 		timeoutMs: { type: "number", minimum: 0, maximum: 60000 },
+		id: { type: "string", minLength: 1, maxLength: 128 },
+		actions: {
+			type: "array",
+			maxItems: 3,
+			items: {
+				type: "object",
+				required: ["label", "commandId"],
+				properties: {
+					label: { type: "string", pattern: "\\S", maxLength: 128 },
+					icon: { type: "string", pattern: "\\S", maxLength: 32 },
+					commandId: { type: "string", pattern: "^\\S+$", maxLength: 256 },
+					args: { $ref: "#/$defs/jsonValue" },
+				},
+				additionalProperties: false,
+			},
+		},
+		progress: { type: "number", minimum: 0, maximum: 1 },
+		persistent: { type: "boolean" },
+		clearOnComplete: { type: "boolean" },
 	},
 	additionalProperties: false,
 } satisfies JsonSchema;

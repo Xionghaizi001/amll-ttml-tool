@@ -3,9 +3,9 @@
   "plugins": [
     {
       "id": "builtin.notification-center",
-      "version": "1.0.0",
-      "sha256": "ff82cd96989eae8efb33012ce9cca407a17f451bba7f937ddb88efa67bc87852",
-      "source": "vendor/plugin-store/ff82cd96989eae8efb33012ce9cca407a17f451bba7f937ddb88efa67bc87852.zip"
+      "version": "1.1.0",
+      "sha256": "0367a5afd74cd03dfb72a681b0420a43391afeadc074559b2970841c2af219da",
+      "source": "vendor/plugin-store/0367a5afd74cd03dfb72a681b0420a43391afeadc074559b2970841c2af219da.zip"
     },
     {
       "id": "builtin.time-shift",

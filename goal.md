@@ -53,10 +53,10 @@
 
 - [x] 验收歌词多语言插件的 Ribbon 挂载、禁用撤回、重新启用，以及原生 TTML 导入、保存和导出的多轨往返。
 - [ ] 由审阅模式的实际工具栏需求验证 `views.registerRibbonBar(viewId)`，按需补齐分组、排序、容量和启停合同。
-- [ ] 共享分词算法按消费者需要外置：保留现有 segmentation 端口行为，明确配置所有权和 provider/dependencies，不直接复制宿主内部状态。
+- [x] 共享分词算法按消费者需要外置：保留现有 segmentation 端口行为，明确配置所有权和 provider/dependencies，不直接复制宿主内部状态。
 - [ ] 余下网络业务迁移：公共 NetworkService 已抽出，公开插件 network 仍是匿名文本请求端口。二进制、进度等内部传输能力不能直接列为公开 SDK 能力。
 - [ ] 可独立关闭的帮助、设置业务页和更新扩展按需求迁移；设置壳、插件管理、权限和恢复入口继续由宿主持有。
-- [ ] 后续格式复用 formats.register 与宿主文件流，维持文件选择、未保存确认、文件名推导、默认作者及项目身份的统一处理。
+- [x] 后续格式复用 formats.register 与宿主文件流，维持文件选择、未保存确认、文件名推导、默认作者及项目身份的统一处理。
 
 ### 统一完成条件
 
@@ -170,19 +170,3 @@
 - [ ] 分别定义 manifest/API、package/container、catalog、SDK、本地 installation schema 与插件 KV 的版本/迁移规则；插件自有 KV 由插件迁移。
 - [ ] 上游宿主加全部目标定制功能通过合同与必要的平台验收后冻结 API v1；若 MCP 纳入 v1，也需完成其合同，不能只保留接口占位。
 - [ ] 全部目标功能通过插件交付后，以插件基座版本替代旧定制分支并停止维护；未完成前不提前退役。
-
-贯穿所有阶段的边界：trusted-js 是用户授权的应用级代码，capability、同源、SHA-256 和 CSP 不构成恶意代码沙箱。摘要用于完整性、缓存和可复现性，不证明发布者身份；第一方远程更新也需 consent。凭据不进入公开投影或插件存储，业务权限由服务端校验；依赖关系不传递权限。安装/授权/恢复 UI 保持受保护，失败不能破坏离线编辑与出厂回退。
-
-不规划新的 iframe/WebView 隔离域，不把签名透明日志、完整运营治理或单纯增加高级攻击成本的机制列为当前迁移前置。
-
-## 10. 本次核对与验证范围
-
-2026-11-24 对照宿主 `c52f0ee3`、插件源码总仓库 `3f9a4d2` 和 toolkit `925183f` 核对实现与文档，并运行以下针对性回归。
-
-```sh
-pnpm exec vitest run tests/plugins/trusted/factory-artifact.test.ts tests/plugins/store/store-providers.test.ts tests/plugins/store/package-container.test.ts tests/plugins/trusted/trusted-js-host-api.test.ts tests/plugins/trusted/trusted-js-host-api.contract.test.ts tests/application/lyrics/TtmlFormatService.spec.ts
-```
-
-本地 6 个测试文件、46 项测试通过，覆盖出厂时间平移插件、商店提供者及插件包、宿主 API 合同和 TTML 格式服务。远程完整性及此前 12 个出厂包的生命周期回归见 [验收清单](docs/plugin-acceptance-checklist.md)。
-
-全量测试、生产构建、多语言插件的浏览器交互和 TTML 往返、原生 WebView、真实商店和账号操作，以及远端 CI/Release 仍待核验。

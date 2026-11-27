@@ -232,12 +232,20 @@ export interface TrustedJsTitleBarActionsV0 {
 }
 
 /** Session-only notice delivered to the notification-center provider. */
-export interface TrustedJsNotificationV0 {
+export interface TrustedJsNotificationV0
+	extends Pick<NotifyParams, "progress" | "persistent" | "clearOnComplete"> {
 	level: NotifyParams["level"];
 	content: ReactNode | (() => ReactNode);
 	detail?: string;
 	source?: string;
 	onClick?: MouseEventHandler;
+	/** Host-scoped identity of a notification that can be replaced. */
+	key?: string;
+	actions?: readonly {
+		label: string;
+		icon?: string;
+		run(): Promise<unknown>;
+	}[];
 }
 
 export interface TrustedJsNotificationsV0 {
