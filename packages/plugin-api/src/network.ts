@@ -54,13 +54,22 @@ export const isAllowedHttpRequestUrl = (url: string): boolean => {
 	);
 };
 
+const copyRecord = (value: unknown): Record<string, unknown> | undefined =>
+	value !== null && typeof value === "object" && !Array.isArray(value)
+		? Object.fromEntries(Object.entries(value))
+		: undefined;
+
 /**
  * Validates one `network.http` request before it reaches the host transport:
  * schema (shape, caps), URL policy and the forbidden header list. Every host
  * implementation runs this first; there is no unchecked path to `fetch`.
  */
 export function parseHttpRequest(input: unknown): ParseResult<HttpRequestV0> {
-	const parsed = validate<HttpRequestV0>(HTTP_REQUEST_SCHEMA, input);
+	// Validate the same data the transport will consume.
+	const request = copyRecord(input);
+	const headers = copyRecord(request?.headers);
+	if (request && headers) request.headers = headers;
+	const parsed = validate<HttpRequestV0>(HTTP_REQUEST_SCHEMA, request ?? input);
 	if (!parsed.ok) return parsed;
 	const issues: ParseIssue[] = [];
 	let bodyBytes = 0;

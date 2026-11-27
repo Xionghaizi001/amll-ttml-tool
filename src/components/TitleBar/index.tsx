@@ -1,4 +1,5 @@
-import { Flex, SegmentedControl, Text } from "@radix-ui/themes";
+import { Beaker24Regular } from "@fluentui/react-icons";
+import { Button, Flex, SegmentedControl, Text } from "@radix-ui/themes";
 import { useAtom, useAtomValue } from "jotai";
 import { useSetImmerAtom } from "jotai-immer";
 import type { FC } from "react";
@@ -89,6 +90,32 @@ export const TitleBar: FC = () => {
 						</Text>
 					)}
 					<TitleBarActions activeMode={activeMode} slot="after-title" />
+					{!import.meta.env.TAURI_ENV_PLATFORM && (
+						<Button
+							asChild
+							variant="soft"
+							size="1"
+							mr="3"
+							style={{ marginLeft: "10px", borderRadius: "999px" }}
+						>
+							<a
+								href="https://github.com/Xionghaizi001/amll-ttml-tool/tree/amll-ttml-tool-test"
+								target="_blank"
+								rel="noreferrer"
+								style={{
+									display: "inline-flex",
+									alignItems: "center",
+									gap: "4px",
+									padding: "2px 8px",
+								}}
+							>
+								<Beaker24Regular style={{ fontSize: 16 }} />
+								<Text size="1" weight="medium">
+									TEST
+								</Text>
+							</a>
+						</Button>
+					)}
 				</Flex>
 			}
 			onSpacerClicked={() => {

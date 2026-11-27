@@ -276,7 +276,9 @@ export interface TrustedJsUiV0 {
 }
 
 /**
- * Outbound HTTP (`network.http`). The host validates every request with
+ * Anonymous text HTTP (`network.http`). Response bodies are buffered UTF-8
+ * strings. The host keeps binary transfers, progress and retries internal.
+ * The host validates every request with
  * `parseHttpRequest` (https-only URL policy, reserved headers, body cap),
  * attaches no credentials, and refuses everything while the user's offline
  * switch is on (`network-unavailable`). Transport failures map to the same

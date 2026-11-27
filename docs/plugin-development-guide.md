@@ -500,7 +500,7 @@ importer/exporter 至少提供一个，可异步。扩展名为不带点的小�
 
 ### `host.network`
 
-网络插件必须先声明 `storage.kv`。网络响应可能是文本或二进制资源；插件应在自己的 IndexedDB 空间中保存需要离线复用的资源，避免把网络结果只留在内存中。
+使用 `network.http` 的插件必须同时声明 `storage.kv`。`host.network.request` 发送匿名 HTTP 请求，接收完整的 UTF-8 文本响应。二进制传输、下载进度和重试由宿主内部处理。需要离线复用的文本结果可存入插件自己的 IndexedDB 空间。
 
 同时在 manifest 中填写 `networkDomains`，例如 `networkDomains: ["api.example.com"]`。宿主安装时会把这些域名与项目的 Web 代理配置（`VITE_NETWORK_PROXY_DOMAINS`，逗号分隔）比对；未覆盖的域名会提示“web端可能无法访问网络”，并建议用户使用桌面端。
 
