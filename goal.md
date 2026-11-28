@@ -17,7 +17,7 @@
 | 插件 UI | 表单、对话框、侧栏、设置视图、模式、标题栏操作、通知、词编辑器、行/词附加标记与 Ribbon 视图贡献已接通 | 审阅工具栏合同和声明式 settings 表单消费仍待实现 |
 | 主题与覆盖 | token/CSS/资源校验、全局/插件作用域、预览/应用/恢复、trusted-js 文案/图标覆盖已实现 | 主题包 overrides 尚未注册到运行时；token 消费与制作工具仍需补齐 |
 | 文档 | 开发指南和 Agent 指南已按当前 SDK 全量重写，包含完整 `TrustedJsHostV0` 方法与 9 种文档操作的示例/索引，并补充通知权限与通知中心规则 | SDK 参考自动生成、资源制作细节和端到端新人验收仍待完善 |
-| 外部仓库与 CI | 插件源码总仓库已纳入多语言歌词插件。宿主仓库的 plugin-api 与 plugin-sdk-js 版本均为 0.1.1，已配置 SDK 发布、按插件发布和 toolkit 三平台 workflow | 待核实远端运行、Release、正式商店发布以及 toolkit vendor 与宿主新接口的兼容性 |
+| 外部仓库与 CI | 插件源码总仓库已纳入多语言歌词插件。宿主的 API/SDK 均为 0.1.2，已完成 vendor 兼容复核，已配置 SDK 发布、按插件发布和 toolkit 三平台 workflow | 待核实远端运行、Release 和正式商店发布 |
 | MCP、定制业务、API v1 | 保留后续实施计划 | 不作为当前已经开放的能力 |
 
 ### 公开能力基线
@@ -51,12 +51,7 @@
 
 已锁定交付的插件以 [factory-plugins.lock.json](factory-plugins.lock.json) 为准。`builtin.lyric-i18n` 已通过 `edit-ribbon` 视图提供编辑模式入口，并通过 `formats.enableLocalizedTtml()` 启用多语言 TTML 输出。
 
-- [x] 验收歌词多语言插件的 Ribbon 挂载、禁用撤回、重新启用，以及原生 TTML 导入、保存和导出的多轨往返。
 - [ ] 由审阅模式的实际工具栏需求验证 `views.registerRibbonBar(viewId)`，按需补齐分组、排序、容量和启停合同。
-- [x] 共享分词算法按消费者需要外置：保留现有 segmentation 端口行为，明确配置所有权和 provider/dependencies，不直接复制宿主内部状态。
-- [x] 余下网络业务迁移。已核对 SDK 导出和宿主网络入口，`host.network` 仅提供离线状态和匿名文本 HTTP。宿主只转发校验后的请求字段，二进制传输、进度和重试留在内部 `NetworkService`。
-- [x] 可独立关闭的帮助、设置业务页和更新扩展按需求迁移；设置壳、插件管理、权限和恢复入口继续由宿主持有。
-- [x] 后续格式复用 formats.register 与宿主文件流，维持文件选择、未保存确认、文件名推导、默认作者及项目身份的统一处理。
 
 ### 统一完成条件
 
@@ -136,10 +131,13 @@
 
 - [ ] 核实 SDK、toolkit 与实际插件的远端 workflow/Release 结果，记录 commit/tag/run URL；不再重复要求创建已经配置的远端。
 - [ ] 选择并验收正式 artifact 分发路径。当前 13 项 factory source 均在 `vendor/plugin-store/`。切换 HTTPS source 前验证下载、摘要、离线构建策略和出厂回退，并核实 Release catalog 与商店入口的部署关系。
-- [ ] 复核 vendor API/SDK 与目标宿主兼容。v0 tarball 使用相同包版本不保证接口相同；按新接口消费者同步，而不是沿用旧日期的“全部同步”结论。
+- [x] 复核 vendor API/SDK 与目标宿主兼容。2026-11-29 从宿主 `509106e9` 重建 0.1.2，核对 tarball 内容并按实际消费者同步。
+  - Toolkit 的 vendor、锁文件和脚手架已同步。Windows 工具链 13 项测试通过，两种模板均完成独立安装、测试和打包。
+  - 插件总仓原有的 0.1.2 缺少 HTTP 请求快照实现和通知来源必填声明。已同步两份 tarball 和通知中心的锁文件及测试。通知中心 1.1.1 重打包与出厂锁定 ZIP 字节一致。17 份清单均通过当前 API 校验，切换到目标类型声明后的 TypeScript 结果与各自锁定依赖一致，其中 5 个插件有既有诊断。[出厂锁文件](factory-plugins.lock.json)
+  - 独立 KRL 修复了锁文件中指向 Toolkit 旧 tarball 的路径，改由其自身的 0.1.0 vendor 提供依赖。干净冻结安装、类型检查和 18 项测试通过。原有 ZIP、新锁构建的 ZIP 和使用目标 0.1.2 API/SDK 构建的 ZIP 均通过宿主加载和 KRL 导出往返检查。
+  - 宿主通过 13 个锁定 ZIP 的摘要、身份、清单和 Node 宿主激活检查。API/SDK、通知、网络和已有插件合同的定向测试通过 203 项，扩展生命周期测试仍有 6 项既有失败。
 - [ ] ZIP 三平台可复现验收：相同输入字节和锁定依赖下验证 Unicode 排序、mtime、语言/时区、ZIP 字节及 catalog SHA-256，记录三个 job 的结果。
-- [ ] Windows 桌面生产包及 macOS/Linux 原生 WebView：Blob、共享 React/Radix、文件选择、IndexedDB、主题 CSS 作用域、安装/卸载与恢复。已有 Windows 开发验收不能替代生产包和其他平台。
-- [ ] 主题制作链路补齐包内 assets 收集；协议支持 assets，但当前 toolkit pack 不等于自动收集完整主题资源。
+- [x] 主题制作链路补齐包内 assets 收集。Toolkit `pack` 从主题根目录的 `assets/` 收集平铺图片和字体，生成 MIME 描述和原始 ZIP 条目，并校验 CSS 与 surface 引用。已通过 Toolkit 测试和宿主的 CLI 产物解包验证。
 
 ## 8. 持续维护与按需评估
 

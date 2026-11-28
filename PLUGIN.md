@@ -782,5 +782,5 @@ API/SDK tarball 已同步至 Ruby 与 toolkit vendor；旧插件仍使用各自�
 
 `ThemePackageV0.assets` 是主题包顶层字段，不属于 manifest 或 trusted-js 包。JSON 中使用 `{ [name]: { mime, data } }`（data 无 data URL 前缀）；ZIP 描述符声明 MIME，二进制保存为 `assets/<name>`，解包后补 data 再执行主题校验。最多 16 项，名字最多 64 字符，每项 base64 最多 2,097,152 字符；CSS/surface 的 `asset:<name>` 必须能解析为已声明资源。主题 MIME 白名单包含图片及字体，不能据此向 manifest.icon 填 SVG。
 
-trusted-js ZIP 的 `assets/<entry>` 只是入口 JS 的固定容器路径，不代表支持任意静态资源。未声明文件、路径穿越和额外顶层字段继续被拒绝。toolkit 支持内嵌 manifest.icon 及 strings/overrides JSON 收集，但当前主题 pack 未自动收集 assets。格式、限制和制作示例见 [开发指南：图标、资源字段与 ZIP 布局](docs/plugin-development-guide.md#图标资源字段与-zip-布局)。
+trusted-js ZIP 的 `assets/<entry>` 只是入口 JS 的固定容器路径，不代表支持任意静态资源。未声明文件、路径穿越和额外顶层字段继续被拒绝。Toolkit 支持内嵌 manifest.icon 及 strings/overrides JSON 收集。主题的 `pack` 从项目根目录的 `assets/` 收集图片和字体，并在写出 ZIP 前校验 CSS 和 surface 的资源引用。[开发指南](docs/plugin-development-guide.md#13-主题能力)
 
