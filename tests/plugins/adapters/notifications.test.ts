@@ -80,6 +80,7 @@ describe("notification routing", () => {
 		});
 		const notice = handler.mock.calls[0]?.[0];
 		expect(notice).toMatchObject({
+			source: "sender",
 			key: JSON.stringify(["sender", "job"]),
 			level: "warning",
 			persistent: true,
@@ -119,6 +120,7 @@ describe("notification routing", () => {
 			notify({ level: "error", message: "Invalid", progress: 2 });
 			expect(handler).not.toHaveBeenCalled();
 			notify({ level: "info", message: "Ready", actions: [action] });
+			expect(handler.mock.calls[0]?.[0].source).toBe("$app");
 			await handler.mock.calls[0]?.[0].actions?.[0]?.run();
 			expect(run).toHaveBeenCalledTimes(1);
 		} finally {
@@ -189,7 +191,7 @@ describe("notification routing", () => {
 		const onClick = vi.fn();
 		toast.info(content, { onClick });
 		expect(handler).toHaveBeenCalledWith(
-			expect.objectContaining({ content, onClick }),
+			expect.objectContaining({ content, onClick, source: "$app" }),
 		);
 		expect(popupToast.info).toHaveBeenCalledWith(content, { onClick });
 	});

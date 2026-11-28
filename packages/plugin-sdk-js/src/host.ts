@@ -237,7 +237,8 @@ export interface TrustedJsNotificationV0
 	level: NotifyParams["level"];
 	content: ReactNode | (() => ReactNode);
 	detail?: string;
-	source?: string;
+	/** Host-assigned source ID: "$app" for the application or the sending plugin ID. */
+	source: string;
 	onClick?: MouseEventHandler;
 	/** Host-scoped identity of a notification that can be replaced. */
 	key?: string;

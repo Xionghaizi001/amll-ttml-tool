@@ -13,6 +13,7 @@ import { createElement, type MouseEvent, useState } from "react";
 import { toast as popupToast, type ToastOptions } from "react-toastify";
 import { commandRegistry } from "$/modules/keyboard/registry";
 
+const APPLICATION_SOURCE = "$app";
 let handler: ((notice: TrustedJsNotificationV0) => boolean) | undefined;
 
 /** The notification-center provider owns presentation; unloading restores popups. */
@@ -27,17 +28,17 @@ export const registerNotificationHandler = (
 };
 
 const send = (
+	source: string,
 	level: NotifyParams["level"],
 	content: TrustedJsNotificationV0["content"],
 	options?: ToastOptions,
-	source?: string,
 	detail?: string,
 	fields?: Omit<
 		TrustedJsNotificationV0,
 		"level" | "content" | "source" | "detail" | "onClick"
 	>,
 ) => {
-	const notice = {
+	const notice: TrustedJsNotificationV0 = {
 		level,
 		content,
 		source,
@@ -52,7 +53,9 @@ const send = (
 	}
 	const popupContent =
 		typeof content === "string"
-			? [content, detail, source && `(${source})`].filter(Boolean).join("\n")
+			? [content, detail, source !== APPLICATION_SOURCE && `(${source})`]
+					.filter(Boolean)
+					.join("\n")
 			: content;
 	const hasProgress = notice.progress !== undefined;
 	const hasActions = Boolean(notice.actions?.length);
@@ -151,22 +154,22 @@ function NotificationPopup({
 }
 
 const sendParams = (
+	source: string,
 	params: NotifyParams,
 	execute: TrustedJsCommandsV0["execute"],
-	source?: string,
 ): void => {
 	if (!validate<NotifyParams>(NOTIFY_PARAMS_SCHEMA, params).ok) return;
 	send(
+		source,
 		params.level,
 		params.message,
 		{ autoClose: params.timeoutMs },
-		source,
 		params.detail,
 		{
 			key:
 				params.id === undefined
 					? undefined
-					: JSON.stringify([source ?? "$app", params.id]),
+					: JSON.stringify([source, params.id]),
 			progress: params.progress,
 			persistent: params.persistent,
 			clearOnComplete: params.clearOnComplete,
@@ -180,7 +183,9 @@ const sendParams = (
 };
 
 export const notify = (params: NotifyParams): void =>
-	sendParams(params, (id, args) => commandRegistry.execute(id, args));
+	sendParams(APPLICATION_SOURCE, params, (id, args) =>
+		commandRegistry.execute(id, args),
+	);
 
 export const notifyPlugin = (
 	params: NotifyParams,
@@ -198,20 +203,20 @@ export const notifyPlugin = (
 			);
 		return;
 	}
-	sendParams(params, source.executeCommand, source.pluginId);
+	sendParams(source.pluginId, params, source.executeCommand);
 };
 
 export const toast = {
 	info: (content: TrustedJsNotificationV0["content"], options?: ToastOptions) =>
-		send("info", content, options),
+		send(APPLICATION_SOURCE, "info", content, options),
 	success: (
 		content: TrustedJsNotificationV0["content"],
 		options?: ToastOptions,
-	) => send("success", content, options),
+	) => send(APPLICATION_SOURCE, "success", content, options),
 	error: (
 		content: TrustedJsNotificationV0["content"],
 		options?: ToastOptions,
-	) => send("error", content, options),
+	) => send(APPLICATION_SOURCE, "error", content, options),
 	warn: (content: TrustedJsNotificationV0["content"], options?: ToastOptions) =>
-		send("warning", content, options),
+		send(APPLICATION_SOURCE, "warning", content, options),
 };

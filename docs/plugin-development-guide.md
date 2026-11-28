@@ -248,7 +248,7 @@ host.ui.closeView(`${pluginId}.dialog`);
 
 `host.ui.notify` 要求在 manifest 的 `capabilities` 中声明 `"ui.notify"`。缺少权限时通知会被丢弃，开发加载的插件会收到提示。普通通知默认一次性弹出，也可在一级“通知”设置中改为收纳到通知中心。带按钮、进度或常驻属性的通知会直接进入通知中心。关闭通知来源同时影响两种显示方式。通知中心插件未加载或处理失败时，宿主回退到弹窗。
 
-通知支持 `info`、`warning`、`error` 和 `success` 四个级别。宿主内可用通知适配器的 `notify` 发送同样的参数。
+通知支持 `info`、`warning`、`error` 和 `success` 四个级别。宿主内可用通知适配器的 `notify` 发送同样的参数。宿主根据调用入口为每条通知附上来源 ID，应用通知使用 `$app`，插件通知使用发送插件的 ID。通知中心显示对应的来源名称。
 
 ```ts
 host.ui.notify({
