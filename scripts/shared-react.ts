@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import type { Plugin, ResolvedConfig } from "vite";
+import type { HtmlTagDescriptor, Plugin, ResolvedConfig } from "vite";
 import { isEsmSharedImport, SHARED_REACT_IMPORTS } from "./trusted-js-build.ts";
 
 const require = createRequire(import.meta.url);
@@ -66,7 +66,7 @@ export function sharedReact(): Plugin {
 						return [specifier, `${config.base}${path}`];
 					}),
 				);
-				return [
+				const tags: HtmlTagDescriptor[] = [
 					{
 						tag: "script",
 						attrs: { type: "importmap" },
@@ -74,6 +74,16 @@ export function sharedReact(): Plugin {
 						injectTo: "head-prepend",
 					},
 				];
+				// Keep plugin activation independent of late requests to the Vite server.
+				if (config.command === "serve") {
+					for (const href of Object.values(imports))
+						tags.push({
+							tag: "link",
+							attrs: { rel: "modulepreload", href },
+							injectTo: "head",
+						});
+				}
+				return tags;
 			},
 		},
 	};
