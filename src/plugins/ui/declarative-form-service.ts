@@ -7,6 +7,7 @@ import {
 export interface DeclarativeFormRequest {
 	id: number;
 	schema: FormSchemaV0;
+	fullScreen?: boolean;
 }
 
 class DeclarativeFormService {
@@ -22,7 +23,11 @@ class DeclarativeFormService {
 		return () => this.listeners.delete(listener);
 	};
 
-	showForm(schema: FormSchemaV0, signal?: AbortSignal): Promise<FormResultV0> {
+	showForm(
+		schema: FormSchemaV0,
+		signal?: AbortSignal,
+		{ fullScreen }: { fullScreen?: boolean } = {},
+	): Promise<FormResultV0> {
 		if (signal?.aborted) return Promise.resolve({ submitted: false });
 		// The host renders whatever lands here, so re-validate even for
 		// callers that should have validated already (defense in depth).
@@ -37,7 +42,7 @@ class DeclarativeFormService {
 			);
 		this.resolveCurrent?.({ submitted: false });
 		const id = this.nextId++;
-		this.current = { id, schema: parsed.value };
+		this.current = { id, schema: parsed.value, fullScreen };
 		return new Promise((resolve) => {
 			const cancel = () => this.cancel(id);
 			this.resolveCurrent = (result) => {

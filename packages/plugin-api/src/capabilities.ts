@@ -7,6 +7,7 @@ export const ALL_CAPABILITIES = [
 	"ui.notify",
 	"ui.form",
 	"storage.kv",
+	"files.local",
 	"network.http",
 ] as const satisfies readonly CoreCapability[];
 

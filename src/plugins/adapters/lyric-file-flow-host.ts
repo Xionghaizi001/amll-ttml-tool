@@ -10,6 +10,10 @@ import {
 	browserFilePicker,
 	browserTextFileSaver,
 } from "$/platform/files/BrowserFileDialog";
+import {
+	tauriFilePicker,
+	tauriTextFileSaver,
+} from "$/platform/files/TauriStartupFile";
 import { confirmDialogAtom } from "$/states/dialogs";
 import {
 	isDirtyAtom,
@@ -29,16 +33,22 @@ const translate = i18next.t.bind(i18next) as (
 	options?: Record<string, unknown>,
 ) => string;
 
+export const platformFilePicker = import.meta.env.TAURI_ENV_PLATFORM
+	? tauriFilePicker
+	: browserFilePicker;
+
 /**
- * 宿主装配的统一文件流程单例：浏览器文件端口 + 文档事务 adapter +
+ * 宿主装配的统一文件流程单例：平台文件端口 + 文档事务 adapter +
  * contribution registry 中的格式 provider。音频引擎按需加载，
  * 保证本模块可以在 Node 环境中被安全导入。
  */
 export const lyricFileFlow = new LyricFileFlow({
 	documents: editorDocumentAdapter,
 	formats: extensionRegistry.contributions,
-	picker: browserFilePicker,
-	saver: browserTextFileSaver,
+	picker: platformFilePicker,
+	saver: import.meta.env.TAURI_ENV_PLATFORM
+		? tauriTextFileSaver
+		: browserTextFileSaver,
 	loadAudio: async (file) =>
 		(await import("$/modules/audio/audio-engine")).audioEngine.loadMusic(file),
 	listProjects: getProjectList,

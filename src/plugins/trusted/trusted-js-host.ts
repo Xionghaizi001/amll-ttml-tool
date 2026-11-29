@@ -11,7 +11,7 @@ import { settingsDialogAtom, settingsTabAtom, pluginStoreDependencyAtom, pluginS
 import i18n from "i18next";
 import { createElement } from "react";
 import semverGt from "semver/functions/gt";
-import { parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
+import { FILE_EXTENSION_WILDCARD_WARNING, parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
 import { IndexedDbTrustedJsStorage } from "$/platform/storage/IndexedDbTrustedJsStorage";
 import { InstalledTrustedJsService } from "./installed-trusted-js";
 import { getHostEnablementContext } from "$/plugins/adapters/enablement-context";
@@ -36,7 +36,7 @@ import {
 	subscribeHostDocumentChanges,
 	subscribeHostSelectionChanges,
 } from "$/plugins/adapters/host-services";
-import { lyricFileFlow } from "$/plugins/adapters/lyric-file-flow-host";
+import { lyricFileFlow, platformFilePicker } from "$/plugins/adapters/lyric-file-flow-host";
 import { registerHostMode } from "$/plugins/adapters/mode-contributions";
 import { loadRemotePluginCatalog } from "$/plugins/store/catalog-client";
 import { declarativeFormService } from "$/plugins/ui/declarative-form-service";
@@ -152,6 +152,29 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 		globalStore.set(settingsDialogAtom, true);
 	},
 	kv: pluginKvStorage,
+	files: {
+		getDocumentSessionSignal: () => lyricFileFlow.getDocumentSessionSignal(),
+		pickFile: async (options, pluginId, signal, warnOnWildcard) => {
+			if (warnOnWildcard || options.writable) {
+				const writeDescription = options.writable
+					? i18n.t("pluginFiles.writeDescription", "插件 {pluginId} 可读取并覆盖你接下来选择的文件。", { pluginId })
+					: undefined;
+				const result = await declarativeFormService.showForm({
+					title: warnOnWildcard
+						? i18n.t("pluginFiles.wildcardTitle", "文件访问警告")
+						: i18n.t("pluginFiles.writeTitle", "允许插件修改本地文件？"),
+					description: warnOnWildcard
+						? [FILE_EXTENSION_WILDCARD_WARNING, writeDescription].filter(Boolean).join("\n\n")
+						: writeDescription,
+					submitLabel: i18n.t("pluginFiles.selectFile", "选择文件"),
+					fields: [],
+				}, signal, { fullScreen: warnOnWildcard });
+				if (!result.submitted) return null;
+			}
+			if (signal.aborted) return null;
+			return platformFilePicker.pickFile(options);
+		},
+	},
 	network: pluginNetworkPort,
 	executeCommand: (id, args) => commandRegistry.execute(id, args),
 	createGithub: (signal) => createGithubAuth({
@@ -243,7 +266,7 @@ export const trustedJsPluginService =
 				}
 				return trustedJsHostPorts.executeCommand(id, args);
 			},
-		}, context),
+		}, { ...context, fileExtensions: entry.fileExtensions }),
 		requestConsent: (request) => trustedJsConsentService.request(request),
 		state: trustedJsStatePort,
 		isDesktop,

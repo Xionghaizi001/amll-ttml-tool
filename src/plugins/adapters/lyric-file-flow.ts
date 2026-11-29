@@ -17,6 +17,7 @@ import type { FormatProviderContributionRecord } from "$/kernel/extensions";
 import { isLyricFormatHandledError } from "$/kernel/formats";
 import type {
 	FilePickerPort,
+	FilePickerOptions,
 	HostOpenedFile,
 	TextFileSaverPort,
 } from "$/kernel/platform";
@@ -142,28 +143,56 @@ export interface CommitImportedLyricOptions {
 	expectedRevision?: number;
 }
 
-export interface LyricTextSource {
-	name: string;
-	text(): Promise<string>;
-}
-
 export class LyricFileFlow {
+	private currentFile?: HostOpenedFile;
+	private fileSession = 0;
+	private documentSession = new AbortController();
+	private saving = false;
+
 	constructor(private readonly ports: LyricFileFlowPorts) {}
+
+	closeCurrentFile(): void {
+		this.setCurrentFile();
+		this.documentSession.abort();
+		this.documentSession = new AbortController();
+	}
+
+	getDocumentSessionSignal(): AbortSignal {
+		return this.documentSession.signal;
+	}
+
+	private setCurrentFile(file?: HostOpenedFile): void {
+		this.releaseFile(this.currentFile);
+		this.currentFile = file;
+		this.fileSession++;
+	}
+
+	private releaseFile(file?: HostOpenedFile): void {
+		void file
+			?.close?.()
+			.catch((error) =>
+				this.ports.logError(`Failed to close file: ${file.name}`, error),
+			);
+	}
 
 	/** 未保存修改的统一确认闸门；不脏时直接执行。 */
 	confirmIfDirty(
 		texts: { title: string; description: string },
 		action: () => void,
+		onCancel?: () => void,
 	): void {
 		if (this.ports.isDirty()) {
-			this.ports.requestConfirm({ ...texts, onConfirm: action });
+			this.ports.requestConfirm({ ...texts, onConfirm: action, onCancel });
 		} else {
 			action();
 		}
 	}
 
 	/** Promise form of `confirmIfDirty`: false when the user keeps the current document. */
-	confirmDiscard(texts: { title: string; description: string }): Promise<boolean> {
+	confirmDiscard(texts: {
+		title: string;
+		description: string;
+	}): Promise<boolean> {
 		if (!this.ports.isDirty()) return Promise.resolve(true);
 		return new Promise((resolve) =>
 			this.ports.requestConfirm({
@@ -191,13 +220,20 @@ export class LyricFileFlow {
 		);
 	}
 
-	/** 打开一个纯文本来源（剪贴板、Tauri 启动参数）。 */
-	openLyricSource(source: LyricTextSource, forceExtension?: string): void {
+	/** 打开歌词文件或剪贴板文本。 */
+	openLyricSource(source: HostOpenedFile, forceExtension?: string): void {
 		const extension =
 			forceExtension?.toLowerCase() || getFileExtension(source.name);
-		const provider = this.ports.formats.findFormatProviderForExtension(
-			extension,
-		);
+		const provider =
+			this.ports.formats.findFormatProviderForExtension(extension);
+		this.confirmImport(source, provider, extension);
+	}
+
+	private confirmImport(
+		source: HostOpenedFile,
+		provider: FormatProviderContributionRecord | undefined,
+		extension: string,
+	): void {
 		this.confirmIfDirty(
 			{
 				title: this.ports.translate(
@@ -210,6 +246,7 @@ export class LyricFileFlow {
 				),
 			},
 			() => void this.importLyricSource(source, provider, extension),
+			() => this.releaseFile(source),
 		);
 	}
 
@@ -219,11 +256,17 @@ export class LyricFileFlow {
 			.getFormatProviders()
 			.filter((provider) => provider.importer)
 			.flatMap((provider) => provider.extensions);
-		const file = await this.ports.picker.pickFile({ accept });
+		const file = await this.pickFile({ accept });
 		if (!file) return;
 		const extension = getFileExtension(file.name);
 		if (isAudioFileExtension(extension) && file.asFile) {
-			this.loadAudioFile(await file.asFile());
+			try {
+				this.loadAudioFile(await file.asFile());
+			} catch (error) {
+				this.handleOpenError(file.name, error);
+			} finally {
+				this.releaseFile(file);
+			}
 			return;
 		}
 		this.openLyricSource(file);
@@ -236,24 +279,22 @@ export class LyricFileFlow {
 			this.notifyUnsupportedFormat(formatId);
 			return;
 		}
-		const file = await this.ports.picker.pickFile({
+		const file = await this.pickFile({
 			accept: provider.extensions,
 		});
 		if (!file) return;
-		this.confirmIfDirty(
-			{
-				title: this.ports.translate(
-					"confirmDialog.openFile.title",
-					"确认打开文件",
-				),
-				description: this.ports.translate(
-					"confirmDialog.openFile.description",
-					"当前文件有未保存的更改。如果继续，这些更改将会丢失。确定要打开新文件吗？",
-				),
-			},
-			() =>
-				void this.importLyricSource(file, provider, provider.extensions[0]),
-		);
+		this.confirmImport(file, provider, provider.extensions[0]);
+	}
+
+	private async pickFile(
+		options: FilePickerOptions,
+	): Promise<HostOpenedFile | null> {
+		try {
+			return await this.ports.picker.pickFile(options);
+		} catch (error) {
+			this.handleOpenError("file picker", error);
+			return null;
+		}
 	}
 
 	/**
@@ -263,6 +304,7 @@ export class LyricFileFlow {
 	async commitImportedLyric(
 		lyric: TTMLLyric,
 		options: CommitImportedLyricOptions,
+		file?: HostOpenedFile,
 	): Promise<void> {
 		const projectId = await resolveImportedProjectId({
 			lyric,
@@ -288,6 +330,8 @@ export class LyricFileFlow {
 			label: options.label,
 			expectedRevision: options.expectedRevision,
 		});
+		this.closeCurrentFile();
+		this.currentFile = file;
 		this.ports.setProjectId(projectId);
 		this.ports.clearSelection();
 
@@ -359,17 +403,50 @@ export class LyricFileFlow {
 
 	/** 保存当前文档到文件（Ctrl+S；允许保存空文档）。 */
 	async saveDocumentToFile(): Promise<void> {
+		if (this.saving) return;
 		const provider = this.ports.formats.getHostNativeFormatProvider();
-		const content = await this.serializeNativeDocument();
-		if (content === null) return;
+		const fileName = this.ports.getSaveFileName();
+		const currentFile =
+			this.currentFile?.name === fileName ? this.currentFile : undefined;
+		const fileSession = this.fileSession;
+		const isCurrentDocument = () =>
+			fileSession === this.fileSession &&
+			fileName === this.ports.getSaveFileName();
+		let chosenFile: HostOpenedFile | null | undefined;
+		this.saving = true;
 		try {
-			await this.ports.saver.saveTextFile({
-				fileName: this.ports.getSaveFileName(),
-				content,
+			await currentFile?.requestWrite?.();
+			if (!isCurrentDocument()) return;
+			const content = await this.serializeNativeDocument();
+			if (content === null || !isCurrentDocument()) return;
+			if (currentFile?.write) {
+				await currentFile.write(content);
+				return;
+			}
+			const destination = {
+				fileName: getExportFileName(
+					fileName,
+					provider?.extensions[0] ?? "ttml",
+				),
 				mimeType: provider?.mimeType,
-			});
+			};
+			if (!this.ports.saver.pickSaveFile) {
+				await this.ports.saver.saveTextFile({ ...destination, content });
+				return;
+			}
+			chosenFile = await this.ports.saver.pickSaveFile(destination);
+			if (!chosenFile || !isCurrentDocument()) return;
+			if (!chosenFile.write) throw new Error("Selected file is read-only");
+			await chosenFile.write(content);
+			if (!isCurrentDocument()) return;
+			this.setCurrentFile(chosenFile);
+			this.ports.setSaveFileName(chosenFile.name);
+			chosenFile = undefined;
 		} catch (error) {
 			this.handleExportError(provider?.formatId ?? "native", error);
+		} finally {
+			this.releaseFile(chosenFile ?? undefined);
+			this.saving = false;
 		}
 	}
 
@@ -391,6 +468,7 @@ export class LyricFileFlow {
 					{ lyricLines: [], metadata: [] },
 					{ source: "user", label: "New lyric document" },
 				);
+				this.closeCurrentFile();
 				this.ports.clearSelection();
 				this.ports.setProjectId(this.ports.generateId());
 				this.ports.setSaveFileName("lyric.ttml");
@@ -399,25 +477,36 @@ export class LyricFileFlow {
 	}
 
 	private async importLyricSource(
-		source: LyricTextSource | HostOpenedFile,
+		source: HostOpenedFile,
 		provider: FormatProviderContributionRecord | undefined,
 		extension: string,
 	): Promise<void> {
 		if (!provider?.importer) {
+			this.releaseFile(source);
 			this.notifyUnsupportedFormat(extension);
 			return;
 		}
 		const importer = provider.importer;
 		const expectedRevision = this.ports.documents.getRevision();
+		const writableFile =
+			provider.hostNative &&
+			provider.extensions.includes(getFileExtension(source.name)) &&
+			source.write
+				? source
+				: undefined;
 		try {
 			const text = await source.text();
 			const lyric = await importer({ text, fileName: source.name });
-			await this.commitImportedLyric(lyric, {
-				label: "Import lyric file",
-				importedFileName: source.name,
-				keepImportedFileName: provider.hostNative,
-				expectedRevision,
-			});
+			await this.commitImportedLyric(
+				lyric,
+				{
+					label: "Import lyric file",
+					importedFileName: source.name,
+					keepImportedFileName: provider.hostNative,
+					expectedRevision,
+				},
+				writableFile,
+			);
 		} catch (error) {
 			if (isLyricFormatHandledError(error)) {
 				this.ports.logDebug(
@@ -425,10 +514,9 @@ export class LyricFileFlow {
 				);
 				return;
 			}
-			this.ports.logError(`Failed to open file: ${source.name}`, error);
-			this.ports.notifyError(
-				this.ports.translate("error.openFileFailed", "打开文件失败"),
-			);
+			this.handleOpenError(source.name, error);
+		} finally {
+			if (this.currentFile !== source) this.releaseFile(source);
 		}
 	}
 
@@ -478,6 +566,13 @@ export class LyricFileFlow {
 				"不支持的文件格式: {ext}",
 				{ ext: extension },
 			),
+		);
+	}
+
+	private handleOpenError(fileName: string, error: unknown): void {
+		this.ports.logError(`Failed to open file: ${fileName}`, error);
+		this.ports.notifyError(
+			this.ports.translate("error.openFileFailed", "打开文件失败"),
 		);
 	}
 

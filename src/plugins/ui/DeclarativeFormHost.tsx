@@ -30,7 +30,11 @@ const localize = (text: LocalizedText, locale: string): string => {
 	return text[locale] ?? text[locale.split("-")[0]] ?? text.default;
 };
 
-export const formWidths = { small: "450px", medium: "560px", large: "720px" } as const;
+export const formWidths = {
+	small: "450px",
+	medium: "560px",
+	large: "720px",
+} as const;
 export const DeclarativeFormHost = () => {
 	const { i18n, t } = useTranslation();
 	const request = useSyncExternalStore(
@@ -45,7 +49,7 @@ export const DeclarativeFormHost = () => {
 	}, [request]);
 
 	if (!request) return null;
-	const { schema } = request;
+	const { schema, fullScreen } = request;
 	const setValue = (key: string, value: FormValueV0) =>
 		setValues((current) => ({ ...current, [key]: value }));
 	const renderFields = (fields: readonly FormFieldV0[]) =>
@@ -230,8 +234,23 @@ export const DeclarativeFormHost = () => {
 		>
 			<Dialog.Content
 				data-amll-modal-size={schema.size ?? "medium"}
+				data-amll-protected={fullScreen || undefined}
 				data-slot="plugin-form"
-				maxWidth={formWidths[schema.size ?? "medium"]}
+				maxWidth={fullScreen ? "none" : formWidths[schema.size ?? "medium"]}
+				style={
+					fullScreen
+						? {
+								position: "fixed",
+								inset: 0,
+								height: "100%",
+								borderRadius: 0,
+								display: "grid",
+								alignContent: "safe center",
+								justifyItems: "center",
+								textAlign: "center",
+							}
+						: undefined
+				}
 			>
 				<Dialog.Title>
 					<Flex align="center" gap="2">
@@ -239,7 +258,13 @@ export const DeclarativeFormHost = () => {
 					</Flex>
 				</Dialog.Title>
 				{schema.description && (
-					<Dialog.Description>
+					<Dialog.Description
+						style={
+							fullScreen
+								? { whiteSpace: "pre-line", maxWidth: "36rem" }
+								: undefined
+						}
+					>
 						{localize(schema.description, i18n.language)}
 					</Dialog.Description>
 				)}

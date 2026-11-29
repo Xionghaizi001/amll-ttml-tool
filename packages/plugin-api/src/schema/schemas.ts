@@ -1,4 +1,5 @@
 import { ALL_CAPABILITIES } from "../capabilities";
+import { FILE_EXTENSION_PATTERN, MAX_FILE_EXTENSIONS } from "../file-extensions";
 import {
 	ACTION_FLUENT_ICON_NAMES_V0,
 	DEPENDENCIES_PER_PLUGIN_LIMIT_V0,
@@ -16,6 +17,12 @@ import type { JsonSchema } from "./validator";
 
 const id = { type: "string", minLength: 1, maxLength: 256 };
 const time = { type: "number", minimum: 0 };
+const fileExtensions = {
+	type: "array",
+	minItems: 1,
+	maxItems: MAX_FILE_EXTENSIONS,
+	items: { type: "string", pattern: FILE_EXTENSION_PATTERN.source },
+} satisfies JsonSchema;
 const localizedText = {
 	oneOf: [
 		{ type: "string", minLength: 1, maxLength: 2048 },
@@ -369,6 +376,7 @@ export const PLUGIN_MANIFEST_SCHEMA = {
 					maxItems: 32,
 					items: { type: "string", pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$" },
 				},
+				fileExtensions,
 				contributes: {
 					type: "object",
 					properties: {
@@ -995,6 +1003,7 @@ export const REMOTE_PLUGIN_CATALOG_SCHEMA = {
 						maxItems: 32,
 						items: { type: "string", pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$" },
 					},
+					fileExtensions,
 					// Relative path only: no scheme, no leading slash, no empty or
 					// backslash segments. Dot-segment rejection happens in the parser.
 					entry: {

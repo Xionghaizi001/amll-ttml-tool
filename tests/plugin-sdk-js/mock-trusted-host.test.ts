@@ -1,4 +1,7 @@
-import type { PluginDocumentV0 } from "@amll-ttml-tool/plugin-api";
+import {
+	FILE_EXTENSION_WILDCARD_WARNING,
+	type PluginDocumentV0,
+} from "@amll-ttml-tool/plugin-api";
 import { MockTrustedJsHost } from "@amll-ttml-tool/plugin-sdk-js/testing";
 import { describe, expect, it, vi } from "vitest";
 
@@ -30,6 +33,44 @@ const fixture = (): PluginDocumentV0 => ({
 });
 
 describe("MockTrustedJsHost", () => {
+	it("scripts selected file access and invalidates handles when a document is replaced", async () => {
+		const host = new MockTrustedJsHost({
+			pluginId: "p",
+			capabilities: ["files.local"],
+			onOpenFile: () => ({ name: "weights.bin", bytes: Uint8Array.of(1, 2, 3).buffer }),
+		});
+		const file = (await host.files.open("readwrite"))!;
+		await expect(file.readChunk(2, 2)).resolves.toEqual(Uint8Array.of(3).buffer);
+		await file.write(Uint8Array.of(4, 5).buffer);
+		await expect(file.readChunk(0, 4)).resolves.toEqual(Uint8Array.of(4, 5).buffer);
+		await host.project.importDocument({ lines: [], metadata: [] }, "Replace");
+		await expect(file.readChunk(0, 1)).rejects.toThrow("closed");
+	});
+
+	it("uses the declared extensions unless the request supplies its own list", async () => {
+		const onOpenFile = vi.fn(() => ({ name: "weights.GGUF", bytes: new ArrayBuffer(0) }));
+		const onShowForm = vi.fn<NonNullable<ConstructorParameters<typeof MockTrustedJsHost>[0]["onShowForm"]>>()
+			.mockReturnValueOnce({ submitted: false })
+			.mockReturnValueOnce({ submitted: true, values: {} });
+		const host = new MockTrustedJsHost({
+			pluginId: "p",
+			capabilities: ["files.local"],
+			fileExtensions: [".ONNX"],
+			development: true,
+			onOpenFile,
+			onShowForm,
+		});
+		await expect(host.files.open("read")).rejects.toThrow("extension");
+		expect(onOpenFile).toHaveBeenLastCalledWith("read", ["onnx"]);
+		await expect(host.files.open({ extensions: [".GGUF"] })).resolves.toMatchObject({ name: "weights.GGUF" });
+		expect(onOpenFile).toHaveBeenLastCalledWith("read", ["gguf"]);
+		await expect(host.files.open({ extensions: ["*.*"] })).resolves.toBeNull();
+		expect(onOpenFile).toHaveBeenCalledTimes(2);
+		expect(onShowForm).toHaveBeenLastCalledWith(expect.objectContaining({ description: FILE_EXTENSION_WILDCARD_WARNING }));
+		await expect(host.files.open({ extensions: ["*.*"] })).resolves.toMatchObject({ name: "weights.GGUF" });
+		expect(onOpenFile).toHaveBeenLastCalledWith("read", undefined);
+	});
+
 	it("commits one edit as one revision and undoes it as one record", () => {
 		const host = new MockTrustedJsHost({ pluginId: "p", document: fixture() });
 		const changes = vi.fn();

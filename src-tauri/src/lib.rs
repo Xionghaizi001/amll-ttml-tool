@@ -1,3 +1,5 @@
+mod session_files;
+
 #[derive(serde::Deserialize)]
 struct HttpRequestData {
     url: String,
@@ -57,34 +59,6 @@ async fn http_request(request: HttpRequestData) -> Result<HttpResponseData, Stri
         status_text: status.canonical_reason().unwrap_or("").to_owned(), headers, body })
 }
 
-#[derive(serde::Serialize)]
-struct OpenFileData {
-    pub filename: String,
-    pub data: String,
-    pub ext: String,
-}
-
-#[tauri::command]
-fn get_open_file_data() -> Option<OpenFileData> {
-    let filename = std::env::args().nth(1);
-    if let Some(filename) = filename {
-        let path = std::path::Path::new(&filename);
-        let ext = path
-            .extension()
-            .map(|x| x.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if let Ok(data) = std::fs::read_to_string(&filename) {
-            return Some(OpenFileData {
-                filename,
-                data,
-                ext,
-            });
-        }
-    }
-
-    None
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[allow(clippy::missing_panics_doc)]
 pub fn run() {
@@ -92,7 +66,10 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_decorum::init())
-        .plugin(tauri_plugin_process::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .manage(session_files::FileSessionState::default())
+        .on_page_load(session_files::on_page_load);
 
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     {
@@ -128,7 +105,15 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_open_file_data, http_request])
+        .invoke_handler(tauri::generate_handler![
+            http_request,
+            session_files::take_startup_file,
+            session_files::pick_session_file,
+            session_files::read_session_file_text,
+            session_files::read_session_file_chunk,
+            session_files::write_session_file,
+            session_files::close_session_file,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

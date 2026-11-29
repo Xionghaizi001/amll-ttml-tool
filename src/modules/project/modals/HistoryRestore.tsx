@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "$/plugins/adapters/notifications";
 import { editorDocumentAdapter } from "$/plugins/adapters/editor-document";
+import { lyricFileFlow } from "$/plugins/adapters/lyric-file-flow-host";
 import {
 	deleteProject,
 	getProjectLatestState,
@@ -105,6 +106,7 @@ export const HistoryRestoreDialog = () => {
 						source: "user",
 						label: "Restore latest project snapshot",
 					});
+					lyricFileFlow.closeCurrentFile();
 					setSelectedLines(new Set());
 					setSelectedWords(new Set());
 					setIsOpen(false);
@@ -130,6 +132,7 @@ export const HistoryRestoreDialog = () => {
 					source: "user",
 					label: "Restore project snapshot",
 				});
+				lyricFileFlow.closeCurrentFile();
 				setSelectedLines(new Set());
 				setSelectedWords(new Set());
 				setIsOpen(false);

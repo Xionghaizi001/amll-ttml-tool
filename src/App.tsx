@@ -208,7 +208,7 @@ function EditorApp() {
 				appLogger.debug("File data from tauri args", file.name);
 				lyricFileFlow.openLyricSource(file);
 			}
-		})();
+		})().catch(appLogger.error);
 	}, []);
 
 	useEffect(() => {
@@ -223,9 +223,12 @@ function EditorApp() {
 				evt.returnValue = false;
 			}
 		};
+		const onPageHide = () => lyricFileFlow.closeCurrentFile();
 		window.addEventListener("beforeunload", onBeforeClose);
+		window.addEventListener("pagehide", onPageHide);
 		return () => {
 			window.removeEventListener("beforeunload", onBeforeClose);
+			window.removeEventListener("pagehide", onPageHide);
 		};
 	}, [store]);
 

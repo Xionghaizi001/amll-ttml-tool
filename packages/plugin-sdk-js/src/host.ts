@@ -291,6 +291,35 @@ export interface TrustedJsNetworkV0 {
 	isOffline(): boolean;
 }
 
+/** Access to one file selected by the user. */
+export interface TrustedJsFileV0 {
+	/** Basename of the selected file. */
+	readonly name: string;
+	/** Reads up to 4 MiB from a byte offset. Returns a short or empty buffer at EOF. */
+	readChunk(offset: number, length: number): Promise<ArrayBuffer>;
+	/** Atomically replaces the contents with UTF-8 text or bytes. Requires readwrite mode. */
+	write(data: string | ArrayBuffer): Promise<void>;
+	/** Releases the file. Repeated calls are safe. */
+	close(): Promise<void>;
+}
+
+export interface TrustedJsFileOpenOptionsV0 {
+	mode?: "read" | "readwrite";
+	/** Replaces the manifest's fileExtensions for this request. `*.*` allows any suffix. */
+	extensions?: readonly string[];
+}
+
+export interface TrustedJsFilesV0 {
+	/**
+	 * Requires `files.local`. Call from a user action. Cancellation returns null.
+	 * Access ends on close, successful reselection, document replacement, page
+	 * reload or plugin unload. Web write access requires File System Access support.
+	 */
+	open(
+		modeOrOptions?: "read" | "readwrite" | TrustedJsFileOpenOptionsV0,
+	): Promise<TrustedJsFileV0 | null>;
+}
+
 /** GitHub account projection; never includes credentials. */
 export type GithubIdentityV0 =
 	| { status: "ok"; profile: { login: string; id: number } }
@@ -564,6 +593,7 @@ export interface TrustedJsHostV0 {
 	notificationCenter: TrustedJsNotificationsV0;
 	ui: TrustedJsUiV0;
 	storage: TrustedJsStorageV0;
+	files: TrustedJsFilesV0;
 	network: TrustedJsNetworkV0;
 	github: TrustedJsGithubV0;
 	formats: TrustedJsFormatsV0;
@@ -604,6 +634,7 @@ export interface TrustedJsPluginDefinitionV0 extends TrustedJsPluginModuleV0 {
 	author?: string;
 	homepage?: string;
 	capabilities?: readonly string[];
+	fileExtensions?: readonly string[];
 	contributes?: Record<string, unknown>;
 	/** Optional output entry name; defaults to index.js. */
 	entry?: string;

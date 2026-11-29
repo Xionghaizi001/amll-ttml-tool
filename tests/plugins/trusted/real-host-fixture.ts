@@ -68,6 +68,7 @@ export interface RealTrustedHostOptions {
 	pluginId: string;
 	capabilities?: readonly Capability[];
 	development?: boolean;
+	fileExtensions?: readonly string[];
 	signal?: AbortSignal;
 	document?: TTMLLyric;
 	selection?: PluginSelectionV0;
@@ -221,6 +222,10 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 				kv.set(pluginId, namespace);
 			},
 		},
+		files: {
+			getDocumentSessionSignal: () => new AbortController().signal,
+			pickFile: async () => null,
+		},
 		network: createPluginNetworkPort({
 			isOffline: () => offline,
 			fetch: async (url, init) => {
@@ -272,6 +277,7 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 		strings: options.strings,
 		capabilities: options.capabilities,
 		development: options.development,
+		fileExtensions: options.fileExtensions,
 	});
 	return {
 		host: handle.host,

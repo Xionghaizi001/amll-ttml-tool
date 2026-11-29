@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeFileExtensions, parseRemotePluginCatalog } from "@amll-ttml-tool/plugin-api";
 import { validate } from "@amll-ttml-tool/plugin-api/json-schema";
 import {
 	functionManifestSchema,
@@ -25,6 +26,30 @@ describe("JSON Schema subset validator", () => {
 		expect(validate(functionManifestSchema, validFunctionManifest).ok).toBe(
 			true,
 		);
+	});
+
+	it("validates file extensions through both manifest and catalog schemas", () => {
+		const catalogEntry = {
+			id: validFunctionManifest.id,
+			name: validFunctionManifest.name,
+			version: validFunctionManifest.version,
+			channel: "trusted-js",
+			apiVersion: 0,
+			entry: "plugin.zip",
+			sha256: "0".repeat(64),
+		};
+		const fileExtensions = [".ONNX", "onnx", "c++", "*.*"];
+		expect(normalizeFileExtensions(fileExtensions)).toEqual(["onnx", "c++", "*.*"]);
+		expect(validate(functionManifestSchema, { ...validFunctionManifest, fileExtensions }).ok).toBe(true);
+		expect(parseRemotePluginCatalog({
+			catalogVersion: 0,
+			plugins: [{ ...catalogEntry, fileExtensions }],
+		}).ok).toBe(true);
+
+		for (const fileExtensions of [[], ["a-1"], ["dir/onnx"], ["a".repeat(16)], Array(65).fill("onnx")]) {
+			expect(() => normalizeFileExtensions(fileExtensions)).toThrow(TypeError);
+			expect(validate(functionManifestSchema, { ...validFunctionManifest, fileExtensions }).ok).toBe(false);
+		}
 	});
 
 	it("rejects unexpected properties", () => {

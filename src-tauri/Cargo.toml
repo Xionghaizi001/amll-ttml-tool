@@ -27,7 +27,10 @@ window-vibrancy = "0.7"
 tauri-plugin-os = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-decorum = "1"
+tauri-plugin-dialog = "2"
 tauri-plugin-process = "2.3.1"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2.9.0"

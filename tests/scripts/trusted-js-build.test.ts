@@ -188,6 +188,9 @@ describe("host React import map", () => {
 				html.match(/<script type="importmap">(.*?)<\/script>/s)?.[1] ?? "",
 			).imports;
 			for (const specifier of SHARED_REACT_IMPORTS) {
+				expect(html).toContain(
+					`<link rel="modulepreload" href="${map[specifier]}">`,
+				);
 				const response = await fetch(new URL(map[specifier], address));
 				expect(response.status).toBe(200);
 				expect(await response.text()).toContain("/node_modules/.vite/deps/");

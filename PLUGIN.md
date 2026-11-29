@@ -246,6 +246,7 @@ Contribution 不是任意 UI 注入。trusted-js 通过 SDK 注册声明式 cont
 | `ui.notify` | 分级通知，可附带命令按钮、进度和常驻状态 | `ui.notify` |
 | `ui.form` | 声明式表单 | `ui.showForm` |
 | `storage.kv` | 插件命名空间 KV | `storage.kv` |
+| `files.local` | 会话内访问用户选择的本地文件，清单 `fileExtensions` 可指定默认后缀 | `files.open` |
 | `network.http` | 无凭据匿名 HTTP；必须同时声明 `storage.kv`，将网络资源放入插件自己的 IndexedDB 空间 | `network.request` |
 | `extensions.<reverse-domain>.<name>` | 定制扩展能力 | 由具体宿主约定 |
 

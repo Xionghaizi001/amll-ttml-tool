@@ -500,6 +500,12 @@
 			"title": "大纲"
 		}
 	},
+	"pluginFiles": {
+		"wildcardTitle": "文件访问警告",
+		"writeTitle": "允许插件修改本地文件？",
+		"writeDescription": "插件 {pluginId} 可读取并覆盖你接下来选择的文件。",
+		"selectFile": "选择文件"
+	},
 	"pluginStore": {
 		"dependencyUnavailable": "依赖不可用：{name}（{version}）",
 		"dependencyOpenInstalled": "打开插件管理",

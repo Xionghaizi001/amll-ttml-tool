@@ -9,6 +9,72 @@ import { createRealTrustedHost } from "./real-host-fixture";
 const View = (() => null) as unknown as TrustedJsViewV0;
 
 describe("createTrustedJsHost (real host over the SDK surface)", () => {
+	it.each([true, false])("filters file selection and warns about wildcards only in development (%s)", async (development) => {
+		const session = new AbortController();
+		const close = vi.fn(async () => undefined);
+		const file = { name: "weights.BIN", text: async () => "", readChunk: async () => new ArrayBuffer(0), close };
+		const pickFile = vi.fn<TrustedJsHostPorts["files"]["pickFile"]>().mockResolvedValue(file);
+		const { host } = createRealTrustedHost({
+			pluginId: "files-test",
+			capabilities: ["files.local"],
+			fileExtensions: [".BIN", "bin"],
+			development,
+			ports: { files: { getDocumentSessionSignal: () => session.signal, pickFile } },
+		});
+		try {
+			const original = await host.files.open();
+			expect(original?.name).toBe("weights.BIN");
+			expect(pickFile.mock.calls[0]?.[0]).toEqual({ writable: false, extensions: ["bin"] });
+			await expect(host.files.open({ extensions: ["../bin"] })).rejects.toThrow(TypeError);
+			expect(pickFile).toHaveBeenCalledOnce();
+			await expect(host.files.open({ extensions: ["onnx"] })).rejects.toThrow("does not match");
+			expect(pickFile.mock.calls[1]?.[0]).toEqual({ writable: false, extensions: ["onnx"] });
+			expect(close).toHaveBeenCalledOnce();
+			await expect(original?.readChunk(0, 1)).resolves.toEqual(new ArrayBuffer(0));
+			await expect(host.files.open({ extensions: ["*.*"] })).resolves.toMatchObject({ name: "weights.BIN" });
+			expect(pickFile.mock.calls[2]?.[0]).toEqual({ writable: false, extensions: undefined });
+			expect(pickFile.mock.calls.map((call) => call[3])).toEqual([false, false, development]);
+		} finally {
+			session.abort();
+		}
+	});
+
+	it("gates file access and revokes the selected file on document replacement", async () => {
+		const documentSession = new AbortController();
+		const readChunk = vi.fn(async () => Uint8Array.of(3, 4).buffer);
+		const write = vi.fn(async () => undefined);
+		const closeFirst = vi.fn(async () => undefined);
+		const closeSecond = vi.fn(async () => undefined);
+		const pickFile = vi.fn<TrustedJsHostPorts["files"]["pickFile"]>()
+			.mockResolvedValueOnce({ name: "model.bin", text: async () => "", readChunk, write, close: closeFirst })
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ name: "settings.bin", text: async () => "", readChunk, write, close: closeSecond });
+		const ports = { files: { getDocumentSessionSignal: () => documentSession.signal, pickFile } };
+		const denied = createRealTrustedHost({ pluginId: "denied", ports });
+		await expect(denied.host.files.open()).rejects.toThrow("files.local");
+		expect(pickFile).not.toHaveBeenCalled();
+
+		const { host } = createRealTrustedHost({ pluginId: "allowed", capabilities: ["files.local"], ports });
+		const model = await host.files.open();
+		if (!model) throw new Error("missing selected model");
+		await expect(model.readChunk(64, 2)).resolves.toEqual(Uint8Array.of(3, 4).buffer);
+		expect(readChunk).toHaveBeenCalledWith(64, 2);
+		await expect(model.write("no")).rejects.toThrow("read-only");
+		await expect(host.files.open("readwrite")).resolves.toBeNull();
+		expect(closeFirst).not.toHaveBeenCalled();
+
+		const writable = await host.files.open("readwrite");
+		if (!writable) throw new Error("missing selected file");
+		await expect(model.readChunk(0, 2)).rejects.toThrow("expired");
+		expect(closeFirst).toHaveBeenCalledOnce();
+		const bytes = Uint8Array.of(255).buffer;
+		await writable.write(bytes);
+		expect(write).toHaveBeenCalledWith(bytes);
+		documentSession.abort();
+		await expect(writable.write(bytes)).rejects.toThrow("expired");
+		expect(closeSecond).toHaveBeenCalledOnce();
+	});
+
 	it("registers namespaced SDK titlebar slots and root settings, then removes them with the scope", () => {
 		const { host, scope, extensions } = createRealTrustedHost({
 			pluginId: "p",

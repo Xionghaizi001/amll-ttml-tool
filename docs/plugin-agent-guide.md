@@ -42,6 +42,7 @@
 | 分词与设置 | segmentation.isKanaOnly / getConfig / setConfig / segmentText | [分词](./plugin-development-guide.md#9-分词与罗马音预测) |
 | 编辑器罗马音建议 | romanization.registerPredictor | [预测](./plugin-development-guide.md#9-分词与罗马音预测) |
 | 文件格式转换 | formats.register | [格式](./plugin-development-guide.md#10-格式转换) |
+| 读写用户选定的本地文件、分块加载大型文件 | files.open / readChunk / write / close | [文件访问](./plugin-development-guide.md#hostfiles) |
 | 插件私有 JSON 持久化 | storage.kv.get / set / delete / keys | [存储](./plugin-development-guide.md#11-存储网络与专用桥接) |
 | 匿名 HTTP | network.request / isOffline | [网络](./plugin-development-guide.md#11-存储网络与专用桥接) |
 | 专用认证桥（普通插件不可调用） | github.authenticate / getIdentity / logout / post | [身份限制](./plugin-development-guide.md#11-存储网络与专用桥接) |

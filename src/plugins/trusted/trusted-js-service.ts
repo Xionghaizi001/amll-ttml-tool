@@ -19,6 +19,7 @@ export interface TrustedJsPluginEntry extends DependencyNode {
 	author?: string;
 	homepage?: string;
 	networkDomains?: string[];
+	fileExtensions?: string[];
 	apiVersion: number;
 	capabilities?: import("@amll-ttml-tool/plugin-api").Capability[];
 	/** Source label; remote URLs are never imported directly. */

@@ -16,6 +16,8 @@ export type CoreCapability =
 	| "ui.notify"
 	| "ui.form"
 	| "storage.kv"
+	/** Local file access scoped to the user's selection and the current session. */
+	| "files.local"
 	/**
 	 * Outbound HTTP through the host network port. Subject to the host's
 	 * offline master switch; this host endpoint does not attach credentials.
@@ -180,6 +182,8 @@ export interface FunctionPluginManifest extends PluginManifestBase {
 	capabilities: Capability[];
 	/** HTTPS hostnames the plugin contacts through network.http. */
 	networkDomains?: string[];
+	/** Default suffixes for host.files.open; use `*.*` for any file. */
+	fileExtensions?: string[];
 	contributes?: FunctionContributions;
 	activationEvents?: ActivationEvent[];
 }
@@ -426,6 +430,7 @@ export interface RemotePluginCatalogEntryV0 {
 	/** Declarations for direct trusted-js modules; packaged plugins use their manifest. */
 	capabilities?: Capability[];
 	networkDomains?: string[];
+	fileExtensions?: string[];
 	/** Artifact path relative to the provider catalog directory. */
 	entry: string;
 	/** Hex sha-256 of the artifact — the content-addressing red line for immutable delivery. */

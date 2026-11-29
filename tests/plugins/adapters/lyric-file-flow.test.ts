@@ -42,6 +42,7 @@ interface HarnessOptions {
 	document?: TTMLLyric;
 	saveFileName?: string;
 	pickFile?: () => Promise<HostOpenedFile | null>;
+	pickSaveFile?: () => Promise<HostOpenedFile | null>;
 }
 
 const createHarness = (options: HarnessOptions = {}) => {
@@ -75,6 +76,7 @@ const createHarness = (options: HarnessOptions = {}) => {
 		formats: registry.contributions,
 		picker: { pickFile: options.pickFile ?? (async () => null) },
 		saver: {
+			pickSaveFile: options.pickSaveFile,
 			saveTextFile: async (input) => {
 				state.saved.push(input);
 			},
@@ -288,6 +290,43 @@ describe("LyricFileFlow", () => {
 	it("returns null from native serialization without a native provider", async () => {
 		const { flow } = createHarness();
 		await expect(flow.serializeNativeDocument()).resolves.toBeNull();
+	});
+
+	it("keeps the source through cancelled opens and releases it on replacement", async () => {
+		const source = {
+			name: "opened.ttml",
+			text: async () => "<tt/>",
+			write: vi.fn(async () => undefined),
+			close: vi.fn(async () => undefined),
+		};
+		const destination = { ...source, name: "new.ttml", write: vi.fn(async () => undefined) };
+		const pickSaveFile = vi.fn(async () => destination);
+		const { scope, state, flow } = createHarness({ dirty: true, pickSaveFile });
+		scope.registerFormatProvider({
+			formatId: "ttml",
+			title: "TTML",
+			extensions: ["ttml"],
+			hostNative: true,
+			importer: emptyLyric,
+			exporter: () => "<tt/>",
+		});
+		flow.openLyricSource(source);
+		state.confirms[0].onConfirm();
+		await vi.waitFor(() => expect(state.replaced).toHaveLength(1));
+		const cancelledClose = vi.fn(async () => undefined);
+		flow.openLyricSource({ ...source, name: "other.ttml", close: cancelledClose });
+		state.confirms[1].onCancel?.();
+		expect(cancelledClose).toHaveBeenCalledOnce();
+		await flow.saveDocumentToFile();
+		expect(source.write).toHaveBeenCalledWith("<tt/>");
+		expect(pickSaveFile).not.toHaveBeenCalled();
+		flow.newDocument();
+		state.confirms[2].onConfirm();
+		expect(source.close).toHaveBeenCalledOnce();
+		await flow.saveDocumentToFile();
+		await flow.saveDocumentToFile();
+		expect(pickSaveFile).toHaveBeenCalledOnce();
+		expect(destination.write).toHaveBeenCalledTimes(2);
 	});
 
 	it("imports through the picker with the provider forced", async () => {

@@ -500,6 +500,12 @@
 			"title": "Outline"
 		}
 	},
+	"pluginFiles": {
+		"wildcardTitle": "File access warning",
+		"writeTitle": "Allow the plugin to modify a local file?",
+		"writeDescription": "The plugin {pluginId} can read and overwrite the file you select next.",
+		"selectFile": "Select file"
+	},
 	"pluginStore": {
 		"dependencyUnavailable": "Dependency unavailable: {name} ({version})",
 		"dependencyOpenInstalled": "Open plugin manager",

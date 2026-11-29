@@ -16,8 +16,10 @@ import type {
 } from "@amll-ttml-tool/plugin-api";
 import {
 	applyDocumentOpsV0,
+	FILE_EXTENSION_WILDCARD_WARNING,
 	formatPluginString,
 	localizeText,
+	normalizeFileExtensions,
 	parseHttpRequest,
 	parseFormSchema,
 	TITLEBAR_ACTIONS_PER_PLUGIN_LIMIT_V0,
@@ -27,6 +29,7 @@ import type {
 	DocumentChangedEventV0,
 	TrustedJsApplyEditOptionsV0,
 	TrustedJsCommandRegistrationV0,
+	TrustedJsFileV0,
 	TrustedJsFormatProviderV0,
 	TrustedJsHostV0,
 	TrustedJsModeV0,
@@ -41,6 +44,7 @@ export interface MockTrustedJsHostOptions {
 	github?: TrustedJsHostV0["github"];
 	pluginId: string;
 	capabilities?: readonly Capability[];
+	fileExtensions?: readonly string[];
 	development?: boolean;
 	onNotificationDropped?: () => void;
 	notificationSources?: { id: string; name: string }[];
@@ -53,6 +57,14 @@ export interface MockTrustedJsHostOptions {
 	onRequest?: (
 		request: HttpRequestV0,
 	) => HttpResponseV0 | Promise<HttpResponseV0>;
+	/** Scripted file selection. Return null to simulate cancellation. */
+	onOpenFile?: (
+		mode: "read" | "readwrite",
+		extensions?: readonly string[],
+	) =>
+		| { name: string; bytes: ArrayBuffer }
+		| null
+		| Promise<{ name: string; bytes: ArrayBuffer } | null>;
 	/** Starts the host with the offline switch on. */
 	offline?: boolean;
 	/** Merged string table, as `resolvePluginStrings` returns for a package. */
@@ -195,6 +207,8 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 		"Trusted view",
 	);
 	private readonly kvStore = new Map<string, JsonValue>();
+	private currentFile?: TrustedJsFileV0;
+	private fileSession = 0;
 	private readonly selectionListeners = new Set<
 		(selection: PluginSelectionV0) => void
 	>();
@@ -280,6 +294,8 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 				label,
 			);
 			if (!result.ok) return result;
+			this.currentFile = undefined;
+			this.fileSession++;
 			this.idSequence += 1;
 			this.projectInfo = {
 				...this.projectInfo,
@@ -566,6 +582,72 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 		},
 	};
 
+	readonly files: TrustedJsHostV0["files"] = {
+		open: async (request = {}) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			if (!this.options.capabilities?.includes("files.local"))
+				throw new Error("File access requires files.local");
+			const options = typeof request === "string" ? { mode: request } : request;
+			if (!options || typeof options !== "object" || Array.isArray(options))
+				throw new TypeError("Invalid file open options");
+			const { mode = "read", extensions: list = this.options.fileExtensions } = options;
+			if (mode !== "read" && mode !== "readwrite")
+				throw new TypeError("Invalid file mode");
+			let extensions = list === undefined ? undefined : normalizeFileExtensions(list);
+			const session = this.fileSession;
+			if (extensions?.includes("*.*")) {
+				if (this.options.development) {
+					const result = await this.options.onShowForm?.({
+						title: "文件访问警告",
+						description: FILE_EXTENSION_WILDCARD_WARNING,
+						fields: [],
+					});
+					if (!result?.submitted || this.disposed || session !== this.fileSession) return null;
+				}
+				extensions = undefined;
+			}
+			const selected = await this.options.onOpenFile?.(mode, extensions);
+			if (!selected || this.disposed || session !== this.fileSession)
+				return null;
+			const name = selected.name.toLowerCase();
+			if (extensions && !extensions.some((extension) => name.endsWith(`.${extension}`))) {
+				throw new Error("Selected file extension is not allowed");
+			}
+			let bytes = selected.bytes.slice(0);
+			const assertOpen = () => {
+				if (this.currentFile !== handle) throw new Error("File is closed");
+			};
+			const handle: TrustedJsFileV0 = {
+				name: selected.name,
+				readChunk: async (offset, length) => {
+					assertOpen();
+					if (
+						!Number.isSafeInteger(offset) ||
+						offset < 0 ||
+						!Number.isInteger(length) ||
+						length < 0 ||
+						length > 4 * 1024 * 1024
+					)
+						throw new RangeError("Invalid file chunk range");
+					return bytes.slice(offset, offset + length);
+				},
+				write: async (data) => {
+					assertOpen();
+					if (mode !== "readwrite") throw new Error("File is read-only");
+					if (typeof data === "string")
+						bytes = new TextEncoder().encode(data).buffer;
+					else if (data instanceof ArrayBuffer) bytes = data.slice(0);
+					else throw new TypeError("Invalid file data");
+				},
+				close: async () => {
+					if (this.currentFile === handle) this.currentFile = undefined;
+				},
+			};
+			this.currentFile = handle;
+			return handle;
+		},
+	};
+
 	get github(): TrustedJsHostV0["github"] {
 		if (this.disposed) throw new Error("Plugin host is disposed");
 		if (this.pluginId !== "github.auth")
@@ -727,6 +809,10 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	}
 
 	setProjectInfo(info: TrustedJsProjectInfoV0): void {
+		if (info.projectId !== this.projectInfo.projectId) {
+			this.currentFile = undefined;
+			this.fileSession++;
+		}
 		this.projectInfo = clone(info);
 	}
 
@@ -761,6 +847,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	dispose(): void {
 		this.notificationHandler = undefined;
 		this.disposed = true;
+		this.currentFile = undefined;
 		this.commandRegistry.clear();
 		this.menuRegistry.clear();
 		this.titleBarRegistry.clear();

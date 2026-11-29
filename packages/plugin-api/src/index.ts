@@ -1,6 +1,7 @@
 export * from "./capabilities";
 export * from "./document-ops";
 export * from "./enablement";
+export * from "./file-extensions";
 export * from "./manifest";
 export * from "./network";
 export * from "./overrides";

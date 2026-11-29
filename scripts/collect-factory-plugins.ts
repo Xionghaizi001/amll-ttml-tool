@@ -86,6 +86,7 @@ export async function collectFactoryPlugins(root: string) {
 			description: manifest.description,
 			apiVersion: manifest.apiVersion,
 			...(manifest.networkDomains ? { networkDomains: manifest.networkDomains } : {}),
+			...(manifest.fileExtensions ? { fileExtensions: manifest.fileExtensions } : {}),
 			channel: "trusted-js",
 			firstParty: true,
 			platforms: ["web", "desktop"],

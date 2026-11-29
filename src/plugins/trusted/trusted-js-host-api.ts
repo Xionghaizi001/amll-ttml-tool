@@ -36,6 +36,7 @@ import {
 	type PluginDocumentGateway,
 	toPluginDocument,
 } from "$/plugins/adapters/plugin-document";
+import { createTrustedJsFiles, type TrustedJsFilePort } from "./trusted-js-files";
 
 export interface TrustedJsKvPort {
 	read(pluginId: string): Promise<Record<string, JsonValue>>;
@@ -139,6 +140,7 @@ export interface TrustedJsHostPorts {
 	subscribeNotificationSources(listener: () => void): () => void;
 	/** The `amll-extensions/plugin-kv` namespace store, keyed by plugin id. */
 	kv: TrustedJsKvPort;
+	files: TrustedJsFilePort;
 	network: TrustedJsNetworkPort;
 	createGithub(signal: AbortSignal): TrustedJsHostV0["github"];
 	executeCommand(id: string, args?: JsonValue): Promise<unknown>;
@@ -183,11 +185,13 @@ export const createTrustedJsHost = (
 		strings = {},
 		capabilities = [],
 		development = false,
+		fileExtensions,
 	}: {
 		pluginId: string;
 		scope: ExtensionScope;
 		capabilities?: readonly Capability[];
 		development?: boolean;
+		fileExtensions?: readonly string[];
 		signal?: AbortSignal;
 		/** Validated `contributes.strings` table of the loaded package. */
 		strings?: Readonly<Record<string, LocalizedText>>;
@@ -544,6 +548,13 @@ export const createTrustedJsHost = (
 				keys: async () => Object.keys(await ports.kv.read(pluginId)).sort(),
 			},
 		},
+		files: createTrustedJsFiles(ports.files, {
+			pluginId,
+			allowed: capabilities.includes("files.local"),
+			lifecycle: lifecycle.signal,
+			fileExtensions,
+			development,
+		}),
 		formats: {
 			enableLocalizedTtml: () => {
 				assertActive();

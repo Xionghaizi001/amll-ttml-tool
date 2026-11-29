@@ -84,7 +84,7 @@ export default definePlugin({
 
 ID 大小写敏感，命令、视图、模式、格式 ID 必须以自己的 `<pluginId>.` 开头。版本使用 semver。需要依赖、覆盖、图标等 `definePlugin` 元数据类型未包含的字段时使用完整 manifest。
 
-当前核心 capability 名称为 `lyrics.core`、`lyrics.ruby`、`lyrics.format`、`ui.notify`、`ui.form`、`storage.kv`、`network.http`；还允许符合规则的 `extensions.*` 名称。声明 `network.http` 的插件必须同时声明 `storage.kv`，以确保插件拥有自己的 IndexedDB 持久化空间并能缓存网络资源。它们不意味着额外的 `host.extensions` 方法，也不是 trusted-js 的逐方法安全隔离机制。
+当前核心 capability 名称为 `lyrics.core`、`lyrics.ruby`、`lyrics.format`、`ui.notify`、`ui.form`、`storage.kv`、`files.local`、`network.http`。还允许符合规则的 `extensions.*` 名称。声明 `network.http` 的插件必须同时声明 `storage.kv`，以确保插件拥有自己的 IndexedDB 持久化空间并能缓存网络资源。它们不意味着额外的 `host.extensions` 方法，也不是 trusted-js 的逐方法安全隔离机制。
 
 **声明不等于运行时注册。** 当前 trusted-js 加载器直接调用 `activate()`；命令、菜单、标题栏按钮、格式和设置页应在其中调用对应注册方法。manifest 的 `contributes` 可描述贡献、提供字符串表和覆盖表面，但不能代替实际 handler/view/provider 注册。`activationEvents` 虽在协议中接受，当前加载链路不按它提供延迟激活；需要事件处理时显式订阅。
 
@@ -178,7 +178,7 @@ const newLine: NewLineV0 = {
 | `getInfo()` | `const { projectId, fileName } = host.project.getInfo();` |
 | `importDocument(document, label)` | `const result = await host.project.importDocument({ lines: [newLine], metadata: [] }, "导入歌词");` |
 
-`newLine` 使用前面的无 ID 结构。导入经过未保存修改确认、文档事务、项目身份/文件名和默认作者处理，并清空选区；用户保留当前文档时返回 `cancelled`。需要检查 `result.ok`，并捕获可能的异常。没有公开的直接保存路径或任意文件系统接口。
+`newLine` 使用前面的无 ID 结构。导入经过未保存修改确认、文档事务、项目身份/文件名和默认作者处理，并清空选区；用户保留当前文档时返回 `cancelled`。需要检查 `result.ok`，并捕获可能的异常。插件可通过 `host.files` 访问用户单独选择的文件。
 
 ## 6. 命令、菜单与标题栏
 
@@ -497,6 +497,38 @@ importer/exporter 至少提供一个，可异步。扩展名为不带点的小�
 | `keys()` | `const keys = await host.storage.kv.keys();` |
 
 值为 JsonValue，缺失时 get 返回 null；读取后验证业务结构。存储按插件 ID 隔离，写入/删除需要 await 并处理异常；禁用保留 KV，卸载删除 KV。没有跨插件读写或多键事务 API。
+
+### `host.files`
+
+在清单中声明 `files.local`，从按钮点击等用户操作调用 `host.files.open()`。宿主打开文件选择器，用户取消时返回 `null`。默认以只读方式打开，返回的句柄只提供文件名和操作方法。
+
+清单可用 `fileExtensions: ["onnx", ".safetensors"]` 声明默认可选后缀。单次请求可用 `host.files.open({ mode: "read", extensions: ["gguf"] })` 替换默认列表。省略 `extensions` 时使用清单默认值，两处都省略时允许所有文件。`open("read")` 和 `open("readwrite")` 同样使用清单默认值。
+
+列表须包含 1 至 64 个条目。后缀可带前导点，忽略大小写，去掉点后须以 ASCII 字母或数字开头，最多 15 个字符，后续字符可含 `+`。`*.*` 允许选择任何文件。开发模式下，使用显式 `*.*` 的请求会显示全屏警告。用户选择继续后才会打开文件选择器，取消时请求返回 `null`。
+
+```text
+不建议允许访问所有类型的文件。
+这可能会对用户的设备造成风险，或者使你的插件无法按预期工作
+```
+
+`readChunk(offset, length)` 按字节偏移读取，单次最多 4 MiB。在文件末尾返回短块或空块。大型文件可逐块交给支持分段输入的加载器，宿主只读取每次请求的范围。
+
+```ts
+const file = await host.files.open();
+if (!file) return;
+try {
+  const chunkSize = 4 * 1024 * 1024;
+  for (let offset = 0; ; offset += chunkSize) {
+    const chunk = await file.readChunk(offset, chunkSize);
+    if (chunk.byteLength) await consumeModelChunk(chunk);
+    if (chunk.byteLength < chunkSize) break;
+  }
+} finally {
+  await file.close();
+}
+```
+
+`host.files.open("readwrite")` 允许通过 `file.write(data)` 原子替换文件内容，支持 UTF-8 字符串和 `ArrayBuffer`。Web 端写入依赖浏览器的 File System Access 支持，首次写入应由用户操作触发以便浏览器请求授权。可以反复读写同一文件，直到显式关闭、插件成功选择另一文件、编辑器新建或切换文档、页面刷新或插件卸载。
 
 ### `host.network`
 
