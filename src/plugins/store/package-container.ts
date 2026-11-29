@@ -1,13 +1,15 @@
 import { unzipSync } from "fflate";
-import { parseManifest } from "@amll-ttml-tool/plugin-api";
+import { parseManifest, THEME_PACKAGE_LIMITS } from "@amll-ttml-tool/plugin-api";
+import { bytesToBase64 } from "../../platform/resources/base64";
 
 /** Unpack bounded ZIP/JSON containers; callers must validate package semantics. */
 
 export const PLUGIN_CONTAINER_LIMITS = {
-	/** Raw container input bytes (zip or JSON text). */
-	maxContainerBytes: 48 * 1024 * 1024,
+	/** Raw container input bytes, including base64 overhead for JSON themes. */
+	maxContainerBytes: 96 * 1024 * 1024,
+	maxTrustedJsContainerBytes: 48 * 1024 * 1024,
 	/** Sum of declared uncompressed sizes across all zip entries. */
-	maxTotalUnpackedBytes: 64 * 1024 * 1024,
+	maxTotalUnpackedBytes: THEME_PACKAGE_LIMITS.maxUnpackedBytes,
 	/** One zip entry's declared uncompressed size. */
 	maxEntryBytes: 33 * 1024 * 1024,
 	/** The root manifest.json descriptor. */
@@ -55,18 +57,6 @@ export const detectPluginContainerFormat = (
 		return byte === 0x7b ? "json" : "unknown";
 	}
 	return "unknown";
-};
-
-const BASE64_CHUNK = 0x8000;
-
-const bytesToBase64 = (bytes: Uint8Array): string => {
-	let binary = "";
-	for (let index = 0; index < bytes.length; index += BASE64_CHUNK) {
-		binary += String.fromCharCode(
-			...bytes.subarray(index, index + BASE64_CHUNK),
-		);
-	}
-	return btoa(binary);
 };
 
 class ContainerEntryError extends Error {}
@@ -207,7 +197,28 @@ const unpackZipContainer = (bytes: Uint8Array): PluginContainerResult => {
 	let totalBytes = 0;
 	let entryCount = 0;
 	let files: Record<string, Uint8Array>;
+	let descriptor: ManifestDescriptor;
 	try {
+		let hasManifest = false;
+		const manifestFiles = unzipSync(bytes, {
+			filter: ({ name, originalSize }) => {
+				if (name !== "manifest.json") return false;
+				if (hasManifest)
+					throw new ContainerEntryError(`zip contains duplicate entry "${name}"`);
+				if (originalSize > PLUGIN_CONTAINER_LIMITS.maxManifestBytes)
+					throw new ContainerEntryError("manifest.json exceeds the size limit");
+				hasManifest = true;
+				return true;
+			},
+		});
+		if (manifestFiles["manifest.json"] === undefined)
+			return failed("zip is missing manifest.json at the archive root");
+		descriptor = readDescriptor(manifestFiles["manifest.json"]);
+		if (
+			descriptor.kind === "function" &&
+			bytes.length > PLUGIN_CONTAINER_LIMITS.maxTrustedJsContainerBytes
+		)
+			return failed("plugin artifact exceeds the container size limit");
 		files = unzipSync(bytes, {
 			filter: (file) => {
 				validateEntryName(file.name);
@@ -220,7 +231,11 @@ const unpackZipContainer = (bytes: Uint8Array): PluginContainerResult => {
 				entryCount += 1;
 				if (entryCount > PLUGIN_CONTAINER_LIMITS.maxEntries)
 					throw new ContainerEntryError("zip contains too many entries");
-				if (file.originalSize > PLUGIN_CONTAINER_LIMITS.maxEntryBytes)
+				const maxEntryBytes =
+					descriptor.kind === "theme" && file.name.startsWith("assets/")
+						? THEME_PACKAGE_LIMITS.maxFontBytes
+						: PLUGIN_CONTAINER_LIMITS.maxEntryBytes;
+				if (file.originalSize > maxEntryBytes)
 					throw new ContainerEntryError(
 						`zip entry "${file.name}" exceeds the size limit`,
 					);
@@ -229,7 +244,7 @@ const unpackZipContainer = (bytes: Uint8Array): PluginContainerResult => {
 					throw new ContainerEntryError(
 						"zip expands beyond the total size limit",
 					);
-				return true;
+				return file.name !== "manifest.json";
 			},
 		});
 	} catch (error) {
@@ -237,12 +252,7 @@ const unpackZipContainer = (bytes: Uint8Array): PluginContainerResult => {
 		return failed("zip archive is corrupt or unsupported");
 	}
 	const fileMap = new Map(Object.entries(files));
-	const manifestBytes = fileMap.get("manifest.json");
-	if (manifestBytes === undefined)
-		return failed("zip is missing manifest.json at the archive root");
-	let descriptor: ManifestDescriptor;
 	try {
-		descriptor = readDescriptor(manifestBytes);
 		const manifest = parseManifest(descriptor.manifest);
 		if (!manifest.ok) return failed(manifest.error.message);
 		if (descriptor.descriptor.resources !== undefined)
@@ -297,6 +307,11 @@ const unpackJsonContainer = (bytes: Uint8Array): PluginContainerResult => {
 		return failed(
 			`manifest kind must be "function" or "theme", got ${JSON.stringify(kind)}`,
 		);
+	if (
+		kind === "function" &&
+		bytes.length > PLUGIN_CONTAINER_LIMITS.maxTrustedJsContainerBytes
+	)
+		return failed("plugin artifact exceeds the container size limit");
 	const runtime = (manifest as Record<string, unknown>).runtime;
 	if (kind === "function" && runtime !== "trusted-js")
 		return failed("function packages must use the trusted-js runtime");

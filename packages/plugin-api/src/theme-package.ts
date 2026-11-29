@@ -2,6 +2,7 @@ import { parseManifestSchema } from "./parsers";
 import { validatePackageResources } from "./overrides";
 import {
 	THEME_ASSET_NAME_PATTERN,
+	THEME_PACKAGE_LIMITS,
 	THEME_PACKAGE_SCHEMA,
 } from "./schema/schemas";
 import { validate } from "./schema/validator";
@@ -57,11 +58,21 @@ export function parseThemePackage(
 		}
 	}
 	const assets = parsed.value.assets ?? {};
-	for (const name of Object.keys(assets)) {
+	for (const [name, { mime, data }] of Object.entries(assets)) {
 		if (name.length > 64 || !THEME_ASSET_NAME_PATTERN.test(name))
 			issues.push({
 				path: `/assets/${name}`,
 				message: "invalid asset name",
+			});
+		const maxBytes = mime.startsWith("font/")
+			? THEME_PACKAGE_LIMITS.maxFontBytes
+			: THEME_PACKAGE_LIMITS.maxImageBytes;
+		const padding = data.endsWith("==") ? 2 : Number(data.endsWith("="));
+		const decodedBytes = Math.floor(((data.length - padding) * 3) / 4);
+		if (decodedBytes > maxBytes)
+			issues.push({
+				path: `/assets/${name}/data`,
+				message: `asset must be at most ${maxBytes} bytes`,
 			});
 	}
 	const assetNames = Object.keys(assets);

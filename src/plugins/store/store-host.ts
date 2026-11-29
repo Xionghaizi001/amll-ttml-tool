@@ -18,6 +18,7 @@ import {
 	subscribeRemotePluginCatalog,
 } from "./catalog-client";
 import { readStoreResponse } from "./read-store-response";
+import { PLUGIN_CONTAINER_LIMITS } from "./package-container";
 import {
 	installStoreArtifact,
 	PluginInstallationService,
@@ -33,8 +34,15 @@ import { platformFetch } from "$/platform/network/TauriHttpTransport";
 
 /** Platform assembly of the shared trusted-js and theme install gates. */
 
-const fetchArtifact = async (path: string): Promise<Uint8Array> => {
+const fetchArtifact = async (
+	path: string,
+	channel: RemotePluginCatalogEntryV0["channel"],
+): Promise<Uint8Array> => {
 	const base = import.meta.env.BASE_URL ?? "/";
+	const maxResponseBytes =
+		channel === "theme"
+			? PLUGIN_CONTAINER_LIMITS.maxContainerBytes
+			: PLUGIN_CONTAINER_LIMITS.maxTrustedJsContainerBytes;
 	const response = await platformFetch(
 		new URL(path, new URL(base, window.location.href)),
 		{
@@ -42,11 +50,11 @@ const fetchArtifact = async (path: string): Promise<Uint8Array> => {
 			redirect: "error",
 			signal: AbortSignal.timeout(30000),
 		},
-		{ timeoutMs: 30_000, maxResponseBytes: 48 * 1024 * 1024 },
+		{ timeoutMs: 30_000, maxResponseBytes },
 	);
 	if (!response.ok)
 		throw new Error(`artifact request failed with status ${response.status}`);
-	return readStoreResponse(response, 48 * 1024 * 1024);
+	return readStoreResponse(response, maxResponseBytes);
 };
 
 const digestSha256 = async (bytes: Uint8Array): Promise<string> => {
@@ -59,8 +67,7 @@ const digestSha256 = async (bytes: Uint8Array): Promise<string> => {
 		.join("");
 };
 
-const storeInstallPorts: StoreArtifactInstallPorts = {
-	fetchArtifact,
+const storeInstallPorts: Omit<StoreArtifactInstallPorts, "fetchArtifact"> = {
 	digestSha256,
 	installTrustedJsPackage: (pkg) => installTrustedJsPackage(pkg, "store"),
 	installThemePackage: async (pkg): Promise<StoreInstallOutcome> => {
@@ -104,7 +111,7 @@ const installOneStoreEntry = async (
 		: undefined;
 	return installStoreArtifact(current, {
 		...storeInstallPorts,
-		fetchArtifact: () => fetchArtifact(current.artifactUrl),
+		fetchArtifact: () => fetchArtifact(current.artifactUrl, current.channel),
 		installTrustedJsPackage: (pkg) =>
 			installTrustedJsPackage(pkg, "store", provenance),
 		installThemePackage: async (pkg) => {
@@ -126,7 +133,7 @@ export const installStoreEntry = async (entry: RemotePluginCatalogEntryV0): Prom
 	if (!root) return { ok: false, message: "来源已移除或目录已变化，请刷新后重试" };
 	try {
 		const plan = await resolveStoreDependencies(root, current, installedDependencyNodes(), (candidate) =>
-			prepareStorePackage(candidate, { fetchArtifact: () => fetchArtifact(candidate.artifactUrl), digestSha256 }),
+			prepareStorePackage(candidate, { fetchArtifact: () => fetchArtifact(candidate.artifactUrl, candidate.channel), digestSha256 }),
 		);
 		const snapshot = new Map(current.map((item) => [`${item.provider.id}:${item.id}`, item.version]));
 		const result = await installStoreBatch(plan, {

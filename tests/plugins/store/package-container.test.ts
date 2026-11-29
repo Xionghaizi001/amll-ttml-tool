@@ -1,4 +1,4 @@
-import { parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
+import { parseThemePackage, parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 import type { ThemeServiceState } from "$/kernel/theme/types";
@@ -30,6 +30,35 @@ const zip = (source = strToU8(pkg.code)) =>
 		"manifest.json": strToU8(JSON.stringify({ packageVersion: 0, manifest })),
 		"assets/index.js": source,
 	});
+
+it("unpacks a theme ZIP containing a 50 MiB font", () => {
+	const descriptor = {
+		packageVersion: 0,
+		manifest: {
+			id: "test.theme",
+			name: "Test Theme",
+			version: "1.0.0",
+			themeApiVersion: 0,
+			kind: "theme",
+			runtime: "none",
+			appearance: "both",
+			tokens: "tokens.json",
+		},
+		tokens: { tokenVersion: 0 },
+		assets: { "font.woff2": { mime: "font/woff2" } },
+	};
+	const unpacked = unpackPluginContainer(
+		zipSync(
+			{
+				"manifest.json": strToU8(JSON.stringify(descriptor)),
+				"assets/font.woff2": new Uint8Array(50 * 1024 * 1024),
+			},
+			{ level: 0 },
+		),
+	);
+	expect(unpacked.ok).toBe(true);
+	if (unpacked.ok) expect(parseThemePackage(unpacked.pkg).ok).toBe(true);
+});
 
 describe("trusted-js installation boundary", () => {
 	it("routes zip and JSON to the same semantic gate without executing code", () => {

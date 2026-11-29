@@ -651,7 +651,7 @@ token 组：color、font、spacing、lyrics、spectrogram、background、surface
 
 background 的 kind 为 solid/gradient/none；surfaces 还支持 image 和 scrim，图片通过 `asset:<name>` 引用包内资源，不能加载远程资源。modalSmall/modalMedium 使用背景时需要满足 modalLarge 回退约束。
 
-把图片和字体平铺在主题项目根目录的 `assets/` 下，例如 `assets/cover.png`。运行 `pnpm run pack` 后，ZIP 的 `manifest.json` 顶层会生成 `"assets": { "cover.png": { "mime": "image/png" } }`，图片原始字节位于 `assets/cover.png`。资源名区分大小写，最多 64 个字符，以 ASCII 字母或数字开头，其余字符可用字母、数字、点、下划线和连字符。支持 PNG、JPG/JPEG、WebP、GIF、SVG、WOFF2、WOFF、TTF 和 OTF，最多 16 项，每项上限为 1.5 MiB。
+把图片和字体平铺在主题项目根目录的 `assets/` 下，例如 `assets/cover.png`。运行 `pnpm run pack` 后，ZIP 的 `manifest.json` 顶层会生成 `"assets": { "cover.png": { "mime": "image/png" } }`，图片原始字节位于 `assets/cover.png`。资源名区分大小写，最多 64 个字符，以 ASCII 字母或数字开头，其余字符可用字母、数字、点、下划线和连字符。图片支持 PNG、JPG/JPEG、WebP、GIF 和 SVG，每个文件最多 3 MiB。字体支持 WOFF2、WOFF、TTF 和 OTF，每个文件最多 50 MiB。每个主题最多 30 个图片和字体文件，ZIP 解压后的总大小上限为 64 MiB。
 
 可选 `styles: ["theme.css"]` 引入受校验 CSS，例如：
 

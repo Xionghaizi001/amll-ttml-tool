@@ -145,4 +145,47 @@ describe("parseThemePackage", () => {
 			}).ok,
 		).toBe(false);
 	});
+
+	it("enforces decoded size limits by MIME and allows 30 assets", () => {
+		const mib = 1024 * 1024;
+		const assets = {
+			...Object.fromEntries(
+				Array.from({ length: 28 }, (_, index) => [
+					`image-${index}.png`,
+					validPackage.assets["bg.png"],
+				]),
+			),
+			"bg.png": { mime: "image/png", data: "A".repeat(4 * mib) },
+			"font.woff2": {
+				mime: "font/woff2",
+				data: `${"A".repeat(Math.ceil((50 * mib) / 3) * 4 - 1)}=`,
+			},
+		};
+		expect(parseThemePackage({ ...validPackage, assets }).ok).toBe(true);
+		for (const name of ["bg.png", "font.woff2"] as const) {
+			const { mime, data } = assets[name];
+			const larger = name === "bg.png" ? `${data}AA==` : `${data.slice(0, -1)}A`;
+			expect(
+				parseThemePackage({
+					...validPackage,
+					assets: { ...assets, [name]: { mime, data: larger } },
+				}),
+			).toMatchObject({ ok: false, issues: [{ path: `/assets/${name}/data` }] });
+		}
+		expect(
+			parseThemePackage({
+				...validPackage,
+				assets: { ...assets, "extra.png": validPackage.assets["bg.png"] },
+			}),
+		).toMatchObject({ ok: false, issues: [{ path: "/assets" }] });
+	});
+
+	it("validates assets named after inherited object properties", () => {
+		expect(
+			parseThemePackage({
+				...validPackage,
+				assets: { ...validPackage.assets, constructor: null },
+			}),
+		).toMatchObject({ ok: false, issues: [{ path: "/assets/constructor" }] });
+	});
 });

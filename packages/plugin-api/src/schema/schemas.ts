@@ -851,6 +851,13 @@ const assetName = {
 };
 export const THEME_ASSET_NAME_PATTERN = new RegExp(assetName.pattern);
 
+export const THEME_PACKAGE_LIMITS = {
+	maxAssets: 30,
+	maxImageBytes: 3 * 1024 * 1024,
+	maxFontBytes: 50 * 1024 * 1024,
+	maxUnpackedBytes: 64 * 1024 * 1024,
+} as const;
+
 export const THEME_PACKAGE_ASSET_MIME_TYPES_V0 = [
 	"image/png",
 	"image/jpeg",
@@ -885,7 +892,7 @@ export const THEME_PACKAGE_SCHEMA = {
 		},
 		assets: {
 			type: "object",
-			maxProperties: 16,
+			maxProperties: THEME_PACKAGE_LIMITS.maxAssets,
 			additionalProperties: {
 				type: "object",
 				required: ["mime", "data"],
@@ -894,8 +901,7 @@ export const THEME_PACKAGE_SCHEMA = {
 					data: {
 						type: "string",
 						minLength: 1,
-						// ~1.5MB decoded per asset.
-						maxLength: 2097152,
+						maxLength: Math.ceil(THEME_PACKAGE_LIMITS.maxFontBytes / 3) * 4,
 						pattern: "^[A-Za-z0-9+/]+={0,2}$",
 					},
 				},

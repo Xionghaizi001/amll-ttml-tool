@@ -1,4 +1,5 @@
 import type { ThemeInstallationMetadata } from "$/kernel/theme/types";
+import { base64ToBytes, bytesToBase64 } from "../resources/base64";
 import {
 	type ExtensionDatabaseProvider,
 	openPluginDatabase,
@@ -20,7 +21,7 @@ interface ThemeAssetRecord {
 	blob: Blob;
 }
 
-/** Installed theme metadata and separately stored binary image assets. */
+/** Installed theme metadata and separately stored binary assets. */
 export class IndexedDbThemePackageStorage {
 	constructor(
 		private readonly getDatabase: ExtensionDatabaseProvider = openPluginDatabase,
@@ -43,11 +44,9 @@ export class IndexedDbThemePackageStorage {
 					const decoded = await Promise.all(
 						owned.map(async (asset) => {
 							const bytes = new Uint8Array(await asset.blob.arrayBuffer());
-							let binary = "";
-							for (const byte of bytes) binary += String.fromCharCode(byte);
 							return [
 								asset.name,
-								{ mime: asset.blob.type, data: btoa(binary) },
+								{ mime: asset.blob.type, data: bytesToBase64(bytes) },
 							];
 						}),
 					);
@@ -75,10 +74,7 @@ export class IndexedDbThemePackageStorage {
 					surface: `theme:${id}:${name}`,
 					themeId: id,
 					name,
-					blob: new Blob(
-						[Uint8Array.from(atob(asset.data), (char) => char.charCodeAt(0))],
-						{ type: asset.mime },
-					),
+					blob: new Blob([base64ToBytes(asset.data)], { type: asset.mime }),
 				}) satisfies ThemeAssetRecord,
 		);
 		const transaction = (await this.getDatabase()).transaction(

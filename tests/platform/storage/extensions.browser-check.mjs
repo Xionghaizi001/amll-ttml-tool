@@ -38,6 +38,9 @@ const adapters = sources
 		);
 	})
 	.join("\n");
+const base64 = stripTypeScriptTypes(
+	readFileSync("src/platform/resources/base64.ts", "utf8").replace(/export /g, ""),
+);
 const checks = `
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const db = await openPluginDatabase();
@@ -70,6 +73,11 @@ assert(!await db.get("theme-packages", "theme.one"), "theme removed");
 assert((await db.getAllFromIndex("theme-assets", "themeId", "theme.one")).length === 0, "owned assets removed");
 assert((await db.getAllFromIndex("theme-assets", "themeId", "theme.two")).length === 1, "other theme asset preserved");
 assert((await surfaces.readAll())[0].opacity === 0.4, "user background preserved");
+const fontSize = 50 * 1024 * 1024;
+const fontData = "A".repeat(Math.ceil(fontSize / 3) * 4 - 1) + "=";
+await themes.save("theme.font", { assets: { font: { mime: "font/woff2", data: fontData } } });
+assert((await db.get("theme-assets", "theme:theme.font:font")).blob.size === fontSize, "large font stored as binary");
+assert((await themes.loadAll()).find(x => x.id === "theme.font").pkg.assets.font.data === fontData, "large font roundtrip");
 // Force a synchronous failure after scheduling package deletion. Real transaction abort must restore it.
 const failingProvider = async () => ({ transaction(...args) {
  const tx = db.transaction(...args);
@@ -162,7 +170,7 @@ try {
 	await call("Page.navigate", { url: `file:///${html.replaceAll("\\", "/")}` });
 	await delay(300);
 	const result = await call("Runtime.evaluate", {
-		expression: `(async () => {${idb}\n${adapters}\n${checks} return "PASS";})()`,
+		expression: `(async () => {${idb}\n${base64}\n${adapters}\n${checks} return "PASS";})()`,
 		awaitPromise: true,
 		returnByValue: true,
 	});

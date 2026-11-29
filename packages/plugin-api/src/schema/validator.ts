@@ -159,7 +159,7 @@ function validateAt(
 				});
 		}
 		for (const [key, childValue] of Object.entries(record)) {
-			if (properties[key] !== undefined) {
+			if (Object.hasOwn(properties, key)) {
 				issues.push(
 					...validateAt(
 						properties[key],
