@@ -68,6 +68,38 @@ describe("Genius import", () => {
 		}
 	});
 
+	it("imports the Chinese title and song parts from the Love like fire example", () => {
+		const body = [
+			"[那艺娜《爱如火》 歌词]",
+			"[副歌]",
+			"心在跳是爱情如烈火",
+			"你在笑疯狂的人是我",
+			"[主歌]",
+			"燃烧那爱情的火焰",
+		];
+		const rich = `<div data-lyrics-container="true">${body.join("<br>")}</div>`;
+		const expected = [
+			{ text: body[2], songPart: "Chorus", singers: [] },
+			{ text: body[3], songPart: undefined, singers: [] },
+			{ text: body[5], songPart: "Verse", singers: [] },
+		];
+		expect(parseGeniusSong(rich).lyrics).toEqual(expected);
+		expect(parsePastedLyrics(body.join("\n"), rich)).toEqual(expected);
+		expect(parsePastedLyrics(body.join("\n"))).toEqual(expected);
+	});
+
+	it("accepts traditional Chinese section labels and keeps unrecognized brackets", () => {
+		const lines = parsePastedLyrics(
+			"【歌手《歌名》歌詞】\n［主歌２：歌手］\n第一行\n【橋段】\n下一行\n[括號裡的歌詞]\n[歌手《歌名》歌詞]",
+		);
+		expect(lines).toEqual([
+			{ text: "第一行", songPart: "Verse", singers: ["歌手"] },
+			{ text: "下一行", songPart: "Bridge", singers: [] },
+			{ text: "[括號裡的歌詞]", songPart: undefined, singers: [] },
+			{ text: "[歌手《歌名》歌詞]", songPart: undefined, singers: [] },
+		]);
+	});
+
 	it("uses Genius formatting to resolve different singers and exports each section", () => {
 		const { lyrics } = parseGeniusSong(`
 			<div data-lyrics-container="true"><div class="LyricsHeader__Container-example">123 Contributors</div>

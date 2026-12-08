@@ -163,6 +163,21 @@ const parts: Record<string, string> = {
 	break: "Break",
 	guitarsolo: "GuitarSolo",
 	solo: "Solo",
+	前奏: "Intro",
+	主歌: "Verse",
+	预副歌: "PreChorus",
+	預副歌: "PreChorus",
+	副歌前: "PreChorus",
+	副歌: "Chorus",
+	副歌后: "PostChorus",
+	副歌後: "PostChorus",
+	桥段: "Bridge",
+	橋段: "Bridge",
+	间奏: "Interlude",
+	間奏: "Interlude",
+	尾奏: "Outro",
+	尾声: "Outro",
+	尾聲: "Outro",
 };
 
 const uniqueNames = (names: string[]) => [
@@ -176,14 +191,20 @@ const singerNames = (text: string) =>
 			.filter(Boolean),
 	);
 
+function bracketContents(text: string) {
+	const match = /^(?:\[([^[\]]+)\]|［([^［］]+)］|【([^【】]+)】)$/.exec(text);
+	return match ? (match[1] ?? match[2] ?? match[3]) : undefined;
+}
+
 function parseHeader(text: string, runs: SourceLine) {
-	const bracket = /^\[([^\]]+)\]$/.exec(text);
-	if (!bracket || bracket[1].includes("[")) return;
-	const colon = text.search(/[:：]/);
-	const label = (colon < 0 ? bracket[1] : text.slice(1, colon)).trim();
+	const contents = bracketContents(text);
+	if (!contents) return;
+	const colon = contents.search(/[:：]/);
+	const label = (colon < 0 ? contents : contents.slice(0, colon)).trim();
 	const key = label
+		.normalize("NFKC")
 		.toLowerCase()
-		.replace(/\s*\d+$/, "")
+		.replace(/\s*(?:\d+|[一二三四五六七八九十]+)$/, "")
 		.replace(/[-\s]/g, "");
 	const part = Object.hasOwn(parts, key) ? parts[key] : undefined;
 	if (colon < 0) return { label, part, singers: [], styles: undefined };
@@ -202,17 +223,16 @@ function parseHeader(text: string, runs: SourceLine) {
 		}
 		chunk.split(",").forEach((segment, index) => {
 			if (index) groups.push([]);
-			groups[groups.length - 1].push({
-				text: segment.replace(/\]\s*$/, ""),
-				style,
-			});
+			groups[groups.length - 1].push({ text: segment, style });
 		});
 	}
 
 	const styles = new Map<number, string[]>();
 	const singers: string[] = [];
+	const lastGroup = groups.at(-1);
 	for (const group of groups) {
-		const names = singerNames(lineText(group));
+		const text = lineText(group);
+		const names = singerNames(group === lastGroup ? text.slice(0, -1) : text);
 		singers.push(...names);
 		const marks = styleMarks(group);
 		if (marks.size !== 1 || names.length === 0) continue;
@@ -245,12 +265,13 @@ function singersForLine(
 
 function annotate(lines: SourceLine[]): AnnotatedLine[] {
 	const titleHeading =
-		/^\[[^[\]]*(?:"[^"]+"|“[^”]+”|‘[^’]+’)\s+(?:가사|lyrics)\s*\]$/i;
+		/(?:"[^"]+"|“[^”]+”|‘[^’]+’|《[^》]+》|〈[^〉]+〉)(?:\s+(?:가사|lyrics)|\s*歌[词詞])\s*$/i;
 	const nonempty = lines
 		.map((line) => ({ line, text: lineText(line) }))
 		.filter(({ text }) => text);
 	// Only the first non-empty line can be the title; later brackets may be sung.
-	if (nonempty[0] && titleHeading.test(nonempty[0].text)) nonempty.shift();
+	const firstContents = bracketContents(nonempty[0]?.text ?? "");
+	if (firstContents && titleHeading.test(firstContents)) nonempty.shift();
 	const parsed = nonempty.map(({ line, text }) => ({
 		line,
 		header: parseHeader(text, line),
