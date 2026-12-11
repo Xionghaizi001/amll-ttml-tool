@@ -378,6 +378,14 @@ export interface HttpResponseV0 {
 	body: string;
 }
 
+/** Upper bound for one `network.download` response body, in bytes. */
+export const HTTP_DOWNLOAD_MAX_BYTES_V0 = 256 * 1024 * 1024;
+
+/** `network.download` response: same envelope as text HTTP, raw bytes body. */
+export interface HttpBinaryResponseV0 extends Omit<HttpResponseV0, "body"> {
+	body: ArrayBuffer;
+}
+
 export type PluginEventV0 =
 	| {
 		type: "document.changed";

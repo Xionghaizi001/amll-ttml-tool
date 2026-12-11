@@ -6,6 +6,7 @@ import type {
 	FormResultV0,
 	FormSchemaV0,
 	HostResult,
+	HttpBinaryResponseV0,
 	HttpRequestV0,
 	HttpResponseV0,
 	JsonValue,
@@ -137,9 +138,25 @@ export interface TrustedJsAudioStateV0 {
 	playbackRate: number;
 }
 
+/** Audio bytes a plugin hands to `audio.load`. */
+export interface TrustedJsAudioFileV0 {
+	/** File name with an audio extension (e.g. `song.flac`); shown in the host UI. */
+	name: string;
+	data: ArrayBuffer;
+	/** MIME type; defaults to the one implied by the extension. */
+	type?: string;
+}
+
 export interface TrustedJsAudioV0 {
 	getState(): TrustedJsAudioStateV0;
 	onChanged(listener: (state: TrustedJsAudioStateV0) => void): DisposableV0;
+	/**
+	 * Replaces the loaded audio the way opening an audio file does, including
+	 * the host merging the file's tags into document metadata. Resolves after
+	 * decoding: `invalid-params` for a non-audio name or empty data,
+	 * `internal` when decoding fails, `cancelled` after the plugin unloads.
+	 */
+	load(file: TrustedJsAudioFileV0): Promise<HostResult<null>>;
 }
 
 export type TrustedJsBpmStateV0 = { tapMode?: TrustedJsTapModeV0 } & (
@@ -277,16 +294,39 @@ export interface TrustedJsUiV0 {
 }
 
 /**
- * Anonymous text HTTP (`network.http`). Response bodies are buffered UTF-8
- * strings. The host keeps binary transfers, progress and retries internal.
+ * Anonymous HTTP (`network.http`). `request` buffers UTF-8 text bodies;
+ * `download` buffers bytes for binary GETs. Retries stay host-internal.
  * The host validates every request with
  * `parseHttpRequest` (https-only URL policy, reserved headers, body cap),
  * attaches no credentials, and refuses everything while the user's offline
  * switch is on (`network-unavailable`). Transport failures map to the same
  * code; HTTP error statuses come back as a normal response with `ok: false`.
  */
+export interface TrustedJsNetworkDownloadOptionsV0 {
+	/** Called as bytes arrive; `totalBytes` is undefined without Content-Length. */
+	onProgress?(receivedBytes: number, totalBytes: number | undefined): void;
+}
+
 export interface TrustedJsNetworkV0 {
 	request(request: HttpRequestV0): Promise<HostResult<HttpResponseV0>>;
+	/**
+	 * Sends a plugin-supplied Authorization value to an exact HTTPS hostname
+	 * declared in networkDomains. Requires network.http and refuses redirects.
+	 * Host account credentials and browser cookies are never attached.
+	 */
+	requestWithAuthorization?(
+		request: HttpRequestV0,
+		authorization: string,
+	): Promise<HostResult<HttpResponseV0>>;
+	/**
+	 * Binary GET under the same URL/header policy and offline switch as
+	 * `request`, buffered up to `HTTP_DOWNLOAD_MAX_BYTES_V0`
+	 * (`payload-too-large` beyond). `method` and `body` are rejected.
+	 */
+	download(
+		request: HttpRequestV0,
+		options?: TrustedJsNetworkDownloadOptionsV0,
+	): Promise<HostResult<HttpBinaryResponseV0>>;
 	/** True while the host offline switch is on; requests fail fast then. */
 	isOffline(): boolean;
 }

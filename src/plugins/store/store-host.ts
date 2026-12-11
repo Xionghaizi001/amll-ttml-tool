@@ -1,4 +1,5 @@
 import type { RemotePluginCatalogEntryV0 } from "@amll-ttml-tool/plugin-api";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { themeService } from "$/plugins/adapters/theme-host";
 import { FACTORY_TRUSTED_JS_PLUGINS } from "../trusted/factory-plugins";
 import {
@@ -141,7 +142,15 @@ export const installStoreEntry = async (entry: RemotePluginCatalogEntryV0): Prom
 				const lines = items.map((item) => `${item.id}@${item.version}（${item.entry.channel}）`).join("\n");
 				const warnings = items.map((item) => getNetworkDomainWarning(item.pkg.manifest, PROJECT_PROXY_DOMAINS)).filter((warning): warning is string => warning !== undefined);
 				const warningText = warnings.length ? `\n\n${warnings.join("\n")}\n` : "";
-				return typeof window === "undefined" || window.confirm(`将安装以下插件及依赖：${warningText}\n${lines}`);
+				const message = `将安装以下插件及依赖：${warningText}\n${lines}`;
+				if (isTauri()) {
+					const result = await invoke<string>("plugin:dialog|message", {
+						message,
+						buttons: "OkCancel",
+					});
+					return result === "Ok";
+				}
+				return typeof window === "undefined" || window.confirm(message);
 			},
 			validate: () => {
 				for (const item of plan) {

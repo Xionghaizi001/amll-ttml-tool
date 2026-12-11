@@ -3,9 +3,6 @@ import type {
 	EnablementContext,
 	FormResultV0,
 	FormSchemaV0,
-	HostResult,
-	HttpRequestV0,
-	HttpResponseV0,
 	JsonValue,
 	LocalizedText,
 	NotifyParams,
@@ -36,7 +33,13 @@ import {
 	type PluginDocumentGateway,
 	toPluginDocument,
 } from "$/plugins/adapters/plugin-document";
-import { createTrustedJsFiles, type TrustedJsFilePort } from "./trusted-js-files";
+import { getFileExtension } from "$/application/lyrics";
+import { isAudioFileExtension } from "$/plugins/adapters/lyric-file-flow";
+import type { PluginNetworkPort } from "$/plugins/adapters/plugin-network";
+import {
+	createTrustedJsFiles,
+	type TrustedJsFilePort,
+} from "./trusted-js-files";
 
 export interface TrustedJsKvPort {
 	read(pluginId: string): Promise<Record<string, JsonValue>>;
@@ -47,13 +50,7 @@ export interface TrustedJsKvPort {
 }
 
 /** Outbound HTTP port (`network.http`); see `createPluginNetworkPort`. */
-export interface TrustedJsNetworkPort {
-	request(
-		request: HttpRequestV0,
-		meta: { pluginId: string; signal?: AbortSignal },
-	): Promise<HostResult<HttpResponseV0>>;
-	isOffline(): boolean;
-}
+export type TrustedJsNetworkPort = PluginNetworkPort;
 
 /** Open-state of plugin dialog views; see `PluginViewService`. */
 export interface TrustedJsViewPort {
@@ -100,6 +97,8 @@ export interface TrustedJsHostPorts {
 		result: import("@amll-ttml-tool/plugin-sdk-js").TrustedJsBeatResultV0,
 	): void;
 	getAudioState(): TrustedJsAudioStateV0;
+	/** Open-audio path (decode + tag metadata merge); rejects when decoding fails. */
+	loadAudio(file: File): Promise<void>;
 	subscribeAudioChanges(
 		listener: (state: TrustedJsAudioStateV0) => void,
 	): () => void;
@@ -186,12 +185,14 @@ export const createTrustedJsHost = (
 		capabilities = [],
 		development = false,
 		fileExtensions,
+		networkDomains = [],
 	}: {
 		pluginId: string;
 		scope: ExtensionScope;
 		capabilities?: readonly Capability[];
 		development?: boolean;
 		fileExtensions?: readonly string[];
+		networkDomains?: readonly string[];
 		signal?: AbortSignal;
 		/** Validated `contributes.strings` table of the loaded package. */
 		strings?: Readonly<Record<string, LocalizedText>>;
@@ -341,6 +342,49 @@ export const createTrustedJsHost = (
 		},
 		audio: {
 			getState: () => ports.getAudioState(),
+			load: async (file) => {
+				const cancelled = {
+					ok: false as const,
+					error: {
+						code: "cancelled" as const,
+						message: `Plugin ${pluginId} host is disposed`,
+					},
+				};
+				if (lifecycle.signal.aborted) return cancelled;
+				if (
+					!file ||
+					typeof file.name !== "string" ||
+					!isAudioFileExtension(getFileExtension(file.name)) ||
+					!(file.data instanceof ArrayBuffer) ||
+					file.data.byteLength === 0 ||
+					(file.type !== undefined && typeof file.type !== "string")
+				)
+					return {
+						ok: false,
+						error: {
+							code: "invalid-params",
+							message:
+								"Expected a non-empty ArrayBuffer and an audio file name",
+						},
+					};
+				try {
+					await ports.loadAudio(
+						new File([file.data.slice(0)], file.name, {
+							type: file.type || "",
+						}),
+					);
+				} catch (error) {
+					if (lifecycle.signal.aborted) return cancelled;
+					return {
+						ok: false,
+						error: {
+							code: "internal",
+							message: error instanceof Error ? error.message : String(error),
+						},
+					};
+				}
+				return lifecycle.signal.aborted ? cancelled : { ok: true, value: null };
+			},
 			onChanged: (listener) => {
 				assertActive();
 				return track(ports.subscribeAudioChanges(listener));
@@ -528,6 +572,25 @@ export const createTrustedJsHost = (
 				ports.network.request(request, {
 					pluginId,
 					signal: lifecycle.signal,
+				}),
+			requestWithAuthorization: async (request, value) => {
+				if (!capabilities.includes("network.http")) {
+					return {
+						ok: false,
+						error: { code: "permission-denied", message: "network.http required" },
+					};
+				}
+				return ports.network.request(request, {
+					pluginId,
+					signal: lifecycle.signal,
+					authorization: { value, domains: networkDomains },
+				});
+			},
+			download: (request, options) =>
+				ports.network.download(request, {
+					pluginId,
+					signal: lifecycle.signal,
+					onProgress: options?.onProgress,
 				}),
 			isOffline: () => ports.network.isOffline(),
 		},

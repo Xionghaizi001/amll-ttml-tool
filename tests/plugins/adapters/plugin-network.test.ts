@@ -3,6 +3,39 @@ import { NETWORK_DEFAULT_MAX_RESPONSE_BYTES } from "$/platform/network/NetworkSe
 import { createPluginNetworkPort } from "$/plugins/adapters/plugin-network";
 
 describe("plugin network lifecycle", () => {
+	it("sends supplied authorization only to the exact declared HTTPS host", async () => {
+		const fetch = vi.fn(async () => new Response("{}"));
+		const port = createPluginNetworkPort({ isOffline: () => false, fetch });
+		const meta = {
+			pluginId: "p",
+			authorization: { value: "Key example", domains: ["api.example.com"] },
+		};
+
+		for (const url of [
+			"https://other.api.example.com",
+			"https://api.example.com:8443",
+			"http://localhost",
+		]) {
+			expect(await port.request({ url }, meta)).toMatchObject({
+				ok: false,
+				error: { code: "permission-denied" },
+			});
+		}
+		expect(await port.request({ url: "https://api.example.com" }, {
+			...meta,
+			authorization: { ...meta.authorization, value: "Key invalid\nvalue" },
+		})).toMatchObject({ ok: false, error: { code: "invalid-params" } });
+		expect(fetch).not.toHaveBeenCalled();
+
+		expect(await port.request({ url: "https://api.example.com" }, meta))
+			.toMatchObject({ ok: true });
+		expect(fetch).toHaveBeenCalledExactlyOnceWith("https://api.example.com", expect.objectContaining({
+			headers: { Authorization: "Key example" },
+			credentials: "omit",
+			redirect: "error",
+		}));
+	});
+
 	it("cancels in-flight transport on plugin unload", async () => {
 		const controller = new AbortController();
 		const port = createPluginNetworkPort({

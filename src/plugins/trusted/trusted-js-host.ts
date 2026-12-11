@@ -78,6 +78,7 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 	subscribeSelectionChanges: subscribeHostSelectionChanges,
 	getProjectInfo: getHostProjectInfo,
 	getAudioState: getHostAudioState,
+	loadAudio: (file) => lyricFileFlow.loadAudio(file),
  connectBpm: connectHostBpm, setBpmTapMode: setHostBpmTapMode, getBpmTapKeyLabel: getHostBpmTapKeyLabel, applyBpmCalibration: applyHostBpmCalibration,
 	subscribeAudioChanges: subscribeHostAudioChanges,
 	getBpmState: getHostBpmState,
@@ -266,7 +267,7 @@ export const trustedJsPluginService =
 				}
 				return trustedJsHostPorts.executeCommand(id, args);
 			},
-		}, { ...context, fileExtensions: entry.fileExtensions }),
+		}, { ...context, fileExtensions: entry.fileExtensions, networkDomains: entry.networkDomains }),
 		requestConsent: (request) => trustedJsConsentService.request(request),
 		state: trustedJsStatePort,
 		isDesktop,

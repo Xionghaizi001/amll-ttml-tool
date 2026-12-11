@@ -1,13 +1,13 @@
 # 插件开发指南
 
-本文按当前工作区实现编写（2026-11-14），覆盖宿主公开的插件能力和全部 `TrustedJsHostV0` 方法。协议、SDK、主题 token 版本均为 **0**，仍处于开发阶段；同为 v0 的旧 SDK 包不一定包含新接口。本文不介绍任何内置插件；其他插件的命令和业务合同应查阅其自身仓库。
+本文以宿主和 Toolkit 的当前实现为准。功能插件 API、主题 API 和主题 token 的协议版本均为 **0**。开发时应选用与目标宿主匹配的 API/SDK 构建，同为 v0 的旧 tarball 可能缺少本文所列接口。各插件的业务命令和数据合同见对应插件仓库。
 
 ## 1. 选择插件类型
 
 | 类型 | Manifest | 当前能力 |
 | --- | --- | --- |
 | 功能插件 | `kind: "function"`、`runtime: "trusted-js"`、`apiVersion: 0` | 单文件 ESM，运行 `activate()`，通过 SDK 注册命令、菜单、视图、格式并访问宿主服务 |
-| 主题插件 | `kind: "theme"`、`runtime: "none"`、`themeApiVersion: 0` | 声明 token、受限 CSS、包内图片，可面向全局或指定插件；不执行 JS |
+| 主题插件 | `kind: "theme"`、`runtime: "none"`、`themeApiVersion: 0` | 通过 token、受限 CSS、包内图片和字体为全局或指定插件提供样式 |
 
 `builtin` 是宿主内部运行档，不是第三方包的运行档。当前没有供外部插件使用的 Worker/RPC 沙箱运行档。trusted-js 在应用上下文中运行，用户在加载前确认信任；SDK 的命名空间和生命周期管理不是安全沙箱。开发模式具有相同权限。
 
@@ -15,7 +15,7 @@
 
 ## 2. 创建、构建、安装
 
-使用独立的 plugin-toolkit，要求 Node 24+。从 toolkit 仓库运行：
+使用独立的 Toolkit，要求 Node 24+。在 Toolkit 仓库运行以下命令即可创建并打包插件。[AMLL Plugin Toolkit](https://github.com/Xionghaizi001/amll-ttml-tool-plugin-toolkit)
 
 ```sh
 pnpm install --frozen-lockfile
@@ -26,28 +26,39 @@ pnpm test
 pnpm run pack
 ```
 
-主题模板把最后一个参数改成 `theme`。当前 API/SDK 由模板的 `vendor/*.tgz` 提供，不要假设它们已发布到公共 npm。固定工具链和依赖版本；宿主更新接口后需要同步 tarball 和 lockfile。
+主题模板把 `create` 的最后一个参数改成 `theme`。脚手架将 Toolkit 锁定的 API/SDK tarball 复制到新项目的 `vendor/`，并在 `package.json` 中使用本地 Toolkit 路径。独立 CI 可将该路径换成固定版本的 Toolkit tarball。更新 API/SDK tarball 时一并更新 lockfile。
 
 工具链命令：
 
 | 命令 | 用途 |
 | --- | --- |
-| `pnpm exec amll-plugin build` | 正式构建单文件 ESM，输出 `dist/module/` |
-| `pnpm exec amll-plugin dev` | 监听 `src/`、根 manifest，输出含内联 source map 的开发模块 |
+| `pnpm exec amll-plugin build` | 构建功能插件的单文件 ESM，默认输出 `dist/module/`。对主题只校验清单 |
+| `pnpm exec amll-plugin dev` | 监听功能插件的 `src/` 和根 manifest，输出带内联 source map 的模块 |
 | `pnpm test` | 模板中的构建及 Vitest 测试 |
-| `pnpm run pack` | 构建并生成 `dist/plugins/catalog.json`、`dist/plugins/store/<sha256>.zip` |
-| `pnpm serve` | 本地提供 `dist/`，默认 `127.0.0.1:4174` |
+| `pnpm run pack` | 生成安装包和 catalog，默认写到 `dist/plugins/` |
+| `pnpm serve` | 在 `127.0.0.1:4174` 提供本地发布目录并打印 catalog URL，可用 `PORT` 改端口 |
 
-正式安装：在首选项的插件管理页导入 ZIP，或通过配置的商店源安装。不要把开发输出当发布包。开发加载：开启插件开发模式，选择 `dist/module/` 目录并确认授权；刷新应用后需要重新选择。编译失败保留旧产物，激活失败尝试恢复旧模块。开发授权只在会话内有效，已产生的数据修改不会自动撤销。字符串表和覆盖资源应使用正式 ZIP 验证，当前开发目录不携带这些资源。
+`build`、`dev`、`test`、`pack` 和 `serve` 支持 `--out-dir <目录>`，相对于插件项目解析。指定后，功能插件的模块目录为 `<目录>/<项目目录名>-<manifest 版本>/`，ZIP 和 catalog 在同一父目录，分别以 `.zip` 和 `.catalog.json` 结尾。文件名里的版本构建元数据分隔符 `+` 会替换为 `_`。
+
+在「首选项 → 常规 → 管理插件 → 可用插件」使用「本地导入」导入 ZIP，或从已配置的商店源安装。支持 `showDirectoryPicker` 的环境可在「插件设置 → 开发模式」选择默认的 `dist/module/` 或自定义模块输出目录并确认授权。热重载默认开启，也可手动重载。刷新应用或修改插件 ID 后需要重新选择目录。编译失败时 Toolkit 保留上一次成功产物，激活失败时宿主尝试恢复上一个模块。开发授权只在当前会话内有效。带字符串表或覆盖资源的功能插件，以及主题插件，使用正式 ZIP 验证。
 
 源码入口是 `src/plugin.ts`，可以导入自己的 `.tsx`/其他模块，最终必须打包为一个 ESM。可保留的共享导入只有 `react`、`react/jsx-runtime`、`react/jsx-dev-runtime`、`react/compiler-runtime`、`react-dom`、`react-dom/client` 和 `@radix-ui/themes`。使用宿主共享的 React/Radix，不能打包私有副本；API/SDK 随插件打包。禁止依赖宿主 `$/` 别名或未打包的任意模块导入。
 
 ## 3. 最小可用功能插件
 
-`definePlugin()` 是 SDK 的身份函数，用来检查模块形状；toolkit 从字面量元数据生成 manifest。无需在宿主仓库内添加源码。
+`definePlugin()` 为模块定义提供类型检查。项目根目录未提供 `manifest.json` 时，Toolkit 从 `src/plugin.ts` 的 `definePlugin` 调用提取字面量元数据生成清单。
 
 ```ts
-import { definePlugin } from "@amll-ttml-tool/plugin-sdk-js";
+import { definePlugin, type TrustedJsActivationContextV0 } from "@amll-ttml-tool/plugin-sdk-js";
+
+export function activate({ host, pluginId }: TrustedJsActivationContextV0) {
+  host.commands.register({
+    id: `${pluginId}.hello`,
+    title: "打个招呼",
+    handler: () => host.ui.notify({ level: "info", message: "你好" }),
+  });
+  host.menus.register({ command: `${pluginId}.hello`, menu: "menu.tool" });
+}
 
 export default definePlugin({
   id: "example.plugin",
@@ -55,15 +66,7 @@ export default definePlugin({
   version: "1.0.0",
   apiVersion: 0,
   capabilities: ["ui.notify"],
-  activate({ host, pluginId, signal }) {
-    host.commands.register({
-      id: `${pluginId}.hello`,
-      title: "打个招呼",
-      handler: () => host.ui.notify({ level: "info", message: "你好" }),
-    });
-    host.menus.register({ command: `${pluginId}.hello`, menu: "menu.tool" });
-    // signal 在停用时中止；宿主自动清理以上注册。
-  },
+  activate,
 });
 ```
 
@@ -82,9 +85,9 @@ export default definePlugin({
 }
 ```
 
-ID 大小写敏感，命令、视图、模式、格式 ID 必须以自己的 `<pluginId>.` 开头。版本使用 semver。需要依赖、覆盖、图标等 `definePlugin` 元数据类型未包含的字段时使用完整 manifest。
+ID 区分大小写，命令、视图、模式和格式 ID 必须以自己的 `<pluginId>.` 开头。版本使用 SemVer。依赖、覆盖、图标、`networkDomains` 和 `contributes` 等声明使用根 `manifest.json`。
 
-当前核心 capability 名称为 `lyrics.core`、`lyrics.ruby`、`lyrics.format`、`ui.notify`、`ui.form`、`storage.kv`、`files.local`、`network.http`。还允许符合规则的 `extensions.*` 名称。声明 `network.http` 的插件必须同时声明 `storage.kv`，以确保插件拥有自己的 IndexedDB 持久化空间并能缓存网络资源。它们不意味着额外的 `host.extensions` 方法，也不是 trusted-js 的逐方法安全隔离机制。
+核心 capability 为 `lyrics.core`、`lyrics.ruby`、`lyrics.format`、`ui.notify`、`ui.form`、`storage.kv`、`files.local`、`network.http`，也允许符合协议的 `extensions.*` 名称。声明 `network.http` 时，清单须同时声明 `storage.kv` 和非空 `networkDomains`。通知和本地文件 API 会单独检查 `ui.notify` 和 `files.local`。
 
 **声明不等于运行时注册。** 当前 trusted-js 加载器直接调用 `activate()`；命令、菜单、标题栏按钮、格式和设置页应在其中调用对应注册方法。manifest 的 `contributes` 可描述贡献、提供字符串表和覆盖表面，但不能代替实际 handler/view/provider 注册。`activationEvents` 虽在协议中接受，当前加载链路不按它提供延迟激活；需要事件处理时显式订阅。
 
@@ -116,6 +119,8 @@ return () => clearInterval(timer);
 | `onChanged(listener)` | 监听事务：`const sub = host.document.onChanged(e => console.log(e.revision, e.sourcePluginId));` |
 
 投影的行/词使用稳定 ID；歌词、词、Ruby 的 `startTime/endTime` 单位为**毫秒**。新行和新词不传 ID，由宿主分配。快照不包含全部宿主内部字段；修改快照本身不会写回。
+
+`line.localized` 可保存 `translation`、`romanization`、`wordRomanization` 三类多语言轨道。每条轨道包含可选的 `activeLanguage` 和 `alternatives: [{ language, value }]`，用 `und` 表示未标记语言。当前语言的内容仍通过行的 `translation`、`romanization` 或词的 `romanText` 读写。逐词罗马音的备选值为 `{ text, startTime, endTime }[]`，时间单位为毫秒。`updateLine` 的 `patch.localized` 会整组替换该字段，更新单条轨道时先合并快照中要保留的轨道。
 
 ```ts
 const snapshot = host.document.readSnapshot();
@@ -206,7 +211,7 @@ host.menus.register({
 });
 ```
 
-菜单位置全集：`menu.file`、`menu.edit`、`menu.tool`、`menu.help`、`toolbar.edit`、`toolbar.sync`、`context.lyricLine`、`context.lyricWord`、`sidebar.panel`。`sidebar.panel` 目前只有注册位置定义，没有对应菜单渲染入口；其他位置还受当前界面和 when 条件影响。创建 React 侧栏使用 `views.registerView`。
+宿主会在 `menu.file`、`menu.edit`、`menu.tool`、`menu.help`、`context.lyricLine` 和 `context.lyricWord` 渲染菜单贡献。菜单文案取自命令的 `title`，显示受当前视图和 `when` 条件影响。Ribbon Bar 和侧栏分别使用 `views.registerRibbonBar` 与 `views.registerView`。
 
 `when` / `enablement` 支持 `!`、`&&`、`||`、`==`、`!=`、括号、单引号字符串、数字、布尔值。上下文包括 `mode`、`hasSelection`、`hasLineSelection`、`hasWordSelection`、`documentEmpty`、`audioLoaded`、`canUndo`、`canRedo`。未知标识符按不满足处理。
 
@@ -242,13 +247,13 @@ host.ui.openView(`${pluginId}.dialog`);
 host.ui.closeView(`${pluginId}.dialog`);
 ```
 
-表单字段支持 `text`（可 multiline）、`number`、`boolean`、`select`、`radio`、`note`、嵌套 `group`；`visibleWhen: { field, equals }` 控制显示。自定义 `actions` 可包含 submit/cancel 角色，结果的 `action` 为按钮 ID；设置 actions 后忽略旧 submit/cancelLabel。取消或卸载返回 `{ submitted: false }`。宿主负责表单展示与值清理，业务校验仍由插件完成。
+表单字段支持 `text`（可设 `multiline`）、`number`、`boolean`、`select`、`radio`、`note` 和嵌套 `group`。用 `visibleWhen: { field, equals }` 控制显示。自定义 `actions` 支持 `submit` 和 `cancel`，点击按钮时结果的 `action` 为按钮 ID。配置 `actions` 后，宿主忽略 `submitLabel` 和 `cancelLabel`。取消、表单被替换或插件卸载时 `submitted` 为 `false`。无效 schema 会拒绝 Promise，业务校验由插件负责。
 
-### `host.views.registerView(input)`
+### 通知与操作按钮
 
 `host.ui.notify` 要求在 manifest 的 `capabilities` 中声明 `"ui.notify"`。缺少权限时通知会被丢弃，开发加载的插件会收到提示。普通通知默认一次性弹出，也可在一级“通知”设置中改为收纳到通知中心。带按钮、进度或常驻属性的通知会直接进入通知中心。关闭通知来源同时影响两种显示方式。通知中心插件未加载或处理失败时，宿主回退到弹窗。
 
-通知支持 `info`、`warning`、`error` 和 `success` 四个级别。宿主内可用通知适配器的 `notify` 发送同样的参数。宿主根据调用入口为每条通知附上来源 ID，应用通知使用 `$app`，插件通知使用发送插件的 ID。通知中心显示对应的来源名称。
+宿主用发送插件的 ID 标记通知来源。通知设置依次使用字符串表的 `source.title`、`title` 或 manifest 名称显示插件来源。
 
 ```ts
 host.ui.notify({
@@ -259,8 +264,8 @@ host.ui.notify({
   persistent: true,
   clearOnComplete: true,
   actions: [
-    { label: "查看详情", commandId: "example.import.openDetails" },
-    { label: "重试", icon: "↻", commandId: "example.import.retry", args: { job: 1 } },
+    { label: "查看详情", commandId: `${pluginId}.openDetails` },
+    { label: "重试", icon: "↻", commandId: `${pluginId}.retry`, args: { job: 1 } },
   ],
 });
 ```
@@ -269,7 +274,11 @@ host.ui.notify({
 - `progress` 取值为 0 到 1。同一来源以相同 `id` 再次发送时，会用新参数替换原条目，因此每次更新都要带上希望保留的选项。
 - `persistent: true` 可搭配任意级别、按钮和进度。常驻通知只在本次会话内保留，默认无法清除。若同时设置 `clearOnComplete: true`，进度达到 1 后可以手动清除。
 
-注册返回 `DisposableV0`。面板类型为 `sidebar`、`settings-view`、`dialog-view`、`titlebar-group`，以及兼容旧代码的 `*-ribbon`。设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 后显示为一级设置项，并从插件管理侧栏移除。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。`size` 仅用于 dialog-view，可为 small/medium/large/full。
+SDK 中的 `host.notificationCenter.getSources()`、`onSourcesChanged()` 和 `registerHandler()` 均为通知中心提供方专用接口。
+
+### `host.views.registerView(input)`
+
+注册返回 `DisposableV0`。面板类型包括 `sidebar`、`settings-view`、`dialog-view` 和 `titlebar-group`。设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 可将它移至一级设置。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。对话框的 `size` 可为 `small`、`medium`、`large` 或 `full`。
 
 标题栏 React 视图使用通用 SDK 槽位接口（任何已获准运行的 trusted-js 插件均可使用）：
 
@@ -287,7 +296,7 @@ host.views.registerView({
 host.ui.openSettings(`${pluginId}.settings`);
 ```
 
-槽位位于应用标题的前后；桌面没有内联应用标题时仍保留两组槽位。注册 ID 必须属于插件命名空间，卸载时自动移除，返回值也可手动 dispose。通知中心自己使用这一接口实现右上角 popup。通知分发的 `host.notificationCenter.registerHandler` 保留给 `builtin.notification-center` 提供者，普通插件发送通知仍使用 `host.ui.notify`。
+槽位位于应用标题的前后。桌面隐藏内联应用标题时仍保留两组槽位。注册 ID 必须属于插件命名空间，注册随插件卸载自动释放，也可手动调用 `dispose()`。
 
 ```tsx
 host.views.registerView({
@@ -306,7 +315,7 @@ ribbon.register({
 });
 ```
 
-`registerRibbonBar("custom.view")` 返回的对象可由注册该视图的插件保存并复用，其他插件只要知道这个视图 ID 也可注册项目。旧的 `host.views.registerView({ kind: "edit-ribbon", ... })` 仍受支持，新的代码应使用注册点接口。
+`registerRibbonBar(viewId)` 返回带有 `viewId` 和 `register(item)` 的注册点。宿主在对应视图挂载时显示已注册的项目，注册返回的 `DisposableV0` 可单独移除该项目。
 
 自定义 trusted-js mode 使用自己的 `modeId` 作为注册点名称。注册点不需要和 mode 在同一个调用中创建，贡献会随插件卸载自动移除。
 
@@ -410,8 +419,11 @@ useEffect(() => {
 | --- | --- |
 | `getState()` | `const audio = host.audio.getState();` |
 | `onChanged(listener)` | `const sub = host.audio.onChanged(state => console.log(state.currentTimeMs));` |
+| `load(file)` | `const r = await host.audio.load({ name: "song.flac", data: bytes, type: "audio/flac" });` |
 
-状态字段为 engineState、loaded、durationMs、currentTimeMs、playbackRate。该端口是只读的；没有 `audio.play/pause/seek` 或音频采样读取方法。时间字段单位为毫秒。
+状态字段为 engineState、loaded、durationMs、currentTimeMs、playbackRate。时间字段单位为毫秒。没有 `audio.play/pause/seek` 或音频采样读取方法。
+
+`load` 与打开音频文件相同：替换当前音频，并把音频标签合并进文档元数据（作为宿主事务）。`name` 必须带宿主支持的音频后缀，`data` 为非空 `ArrayBuffer`，`type` 可选。解码完成后返回 `HostResult<null>`：参数不合法为 `invalid-params`，解码失败为 `internal`，插件卸载为 `cancelled`。不需要额外 capability。音频字节通常来自 `host.network.download` 或 `host.files`。
 
 ### `host.bpm`
 
@@ -429,7 +441,7 @@ useEffect(() => {
 | `tap(timeSeconds?)` | `host.bpm.tap();` 或 `host.bpm.tap(1.5);` |
 | `reset()` | `host.bpm.reset();` |
 
-先用 `views.registerView` 注册自己的 beats 侧栏，再 connect。连接是宿主 BPM 显示/输入桥，同时只能存在一个提供者；冲突时不可假设可以共存。`connection.dispose()` 提前释放连接。
+先用 `views.registerView` 注册自己的侧栏，再调用 `connect`。同一时间只能连接一个提供者。启用 `key` 或 `spectrogram` 输入前须建立连接。调用 `connection.dispose()` 可提前释放连接。
 
 BPM 的 ticks、anchorTick、onTap 与 tap 参数单位为**秒**，不要与歌词毫秒混用。无参 tap 使用宿主校准过的音频时钟。scale 范围为 1/64–64，校准 bpm 范围为 20–400、baseBpm > 0、confidence 为 0–1；anchorTick 非负，ticks 非负且严格递增，数量不超过 100000。状态为 idle/analyzing/completed/error，只有 completed 有 bpm/ticks 等结果字段。reset 恢复当前音频的原分析；校准属于音频会话，不是项目文档内容。
 
@@ -483,7 +495,11 @@ host.formats.register({
 });
 ```
 
-importer/exporter 至少提供一个，可异步。扩展名为不带点的小写字符串，首个用于导出。importer 返回无 ID 的行与 metadata；exporter 收到公开文档和 fileName，返回字符串。每插件最多 8 个格式；单次文本转换上限为 1 Mi 个 UTF-16 单元。只做转换，文件选择、未保存确认、文件名和导入事务由宿主处理。示例纯文本格式会丢弃时间、翻译和 Ruby，不应作为无损格式使用。
+至少提供 `importer` 或 `exporter`，两者都支持异步。扩展名使用不带点的小写字符串，首个用于导出。`importer` 返回无 ID 的行和元数据。`exporter` 收到公开文档与 `fileName`，返回字符串。宿主根据注册生成文件菜单入口，并负责文件选择、未保存确认、文件名和导入事务。此处的纯文本示例只保留原文。
+
+### `host.formats.enableLocalizedTtml()`
+
+原生 TTML 导入会读取多语言轨道。调用 `host.formats.enableLocalizedTtml()` 后，原生 TTML 导出包含 `line.localized` 中的备选轨道。只要仍有活动注册，该行为就会持续。返回的 `DisposableV0` 可提前释放，停用插件时宿主会自动释放注册。
 
 ## 11. 存储、网络与专用桥接
 
@@ -496,7 +512,7 @@ importer/exporter 至少提供一个，可异步。扩展名为不带点的小�
 | `delete(key)` | `await host.storage.kv.delete("preferences");` |
 | `keys()` | `const keys = await host.storage.kv.keys();` |
 
-值为 JsonValue，缺失时 get 返回 null；读取后验证业务结构。存储按插件 ID 隔离，写入/删除需要 await 并处理异常；禁用保留 KV，卸载删除 KV。没有跨插件读写或多键事务 API。
+值为 `JsonValue`，缺失时 `get` 返回 `null`。读取后验证业务结构，写入和删除需要等待 Promise。IndexedDB 按插件 ID 隔离，停用保留数据，卸载删除数据。
 
 ### `host.files`
 
@@ -504,12 +520,7 @@ importer/exporter 至少提供一个，可异步。扩展名为不带点的小�
 
 清单可用 `fileExtensions: ["onnx", ".safetensors"]` 声明默认可选后缀。单次请求可用 `host.files.open({ mode: "read", extensions: ["gguf"] })` 替换默认列表。省略 `extensions` 时使用清单默认值，两处都省略时允许所有文件。`open("read")` 和 `open("readwrite")` 同样使用清单默认值。
 
-列表须包含 1 至 64 个条目。后缀可带前导点，忽略大小写，去掉点后须以 ASCII 字母或数字开头，最多 15 个字符，后续字符可含 `+`。`*.*` 允许选择任何文件。开发模式下，使用显式 `*.*` 的请求会显示全屏警告。用户选择继续后才会打开文件选择器，取消时请求返回 `null`。
-
-```text
-不建议允许访问所有类型的文件。
-这可能会对用户的设备造成风险，或者使你的插件无法按预期工作
-```
+列表须包含 1 至 64 个条目。后缀可带前导点，忽略大小写。去掉点后长度最多为 15 个字符，须以 ASCII 字母或数字开头，其余也可使用 `+`。`*.*` 允许选择任何文件。开发模式下，清单默认值或单次请求显式使用 `*.*` 会先显示全屏确认。
 
 `readChunk(offset, length)` 按字节偏移读取，单次最多 4 MiB。在文件末尾返回短块或空块。大型文件可逐块交给支持分段输入的加载器，宿主只读取每次请求的范围。
 
@@ -528,20 +539,22 @@ try {
 }
 ```
 
-`host.files.open("readwrite")` 允许通过 `file.write(data)` 原子替换文件内容，支持 UTF-8 字符串和 `ArrayBuffer`。Web 端写入依赖浏览器的 File System Access 支持，首次写入应由用户操作触发以便浏览器请求授权。可以反复读写同一文件，直到显式关闭、插件成功选择另一文件、编辑器新建或切换文档、页面刷新或插件卸载。
+`host.files.open("readwrite")` 会先请用户确认可覆盖所选文件。取得句柄后，`file.write(data)` 可用 UTF-8 字符串或 `ArrayBuffer` 原子替换文件内容。Web 端需要浏览器支持 File System Access，首次写入应由用户操作触发，以便浏览器请求授权。句柄在显式关闭、插件成功选择另一文件、编辑器新建或切换文档、页面刷新或插件停用时失效。取消选择会保留已有句柄。
 
 ### `host.network`
 
-使用 `network.http` 的插件必须同时声明 `storage.kv`。`host.network.request` 发送匿名 HTTP 请求，接收完整的 UTF-8 文本响应。二进制传输、下载进度和重试由宿主内部处理。需要离线复用的文本结果可存入插件自己的 IndexedDB 空间。
+`host.network.request` 发送匿名 HTTP 请求并返回完整的 UTF-8 文本；`host.network.download` 发送匿名 GET 并返回完整的二进制 `ArrayBuffer`，可报告下载进度。插件可将需要离线复用的结果存入 `host.storage.kv`。重试属于宿主内部能力。
 
-同时在 manifest 中填写 `networkDomains`，例如 `networkDomains: ["api.example.com"]`。宿主安装时会把这些域名与项目的 Web 代理配置（`VITE_NETWORK_PROXY_DOMAINS`，逗号分隔）比对；未覆盖的域名会提示“web端可能无法访问网络”，并建议用户使用桌面端。
+在清单中填写实际请求的主机名，例如 `"networkDomains": ["api.example.com"]`。宿主用 `VITE_NETWORK_PROXY_DOMAINS` 对照清单并提示 Web 兼容性。Web 端使用浏览器的 `fetch`，跨域请求仍受 CORS 约束。Tauri 桌面端通过原生 HTTP 传输。
+
+SDK 0.1.4 新增可选方法 `host.network.requestWithAuthorization(request, authorization)`。插件可把其自己取得的授权值（例如 `Bearer …` 或 `Key …`）作为第二个参数传入。宿主要求 `network.http`，仅向清单中精确声明的 HTTPS 主机默认端口发送，并拒绝重定向。普通请求的 `headers` 仍拒绝 `Authorization`。Web 端要求目标服务的 CORS 预检允许 `Authorization` 请求头。若网关没有开启对应许可，插件应在文档中注明使用 Tauri 桌面版，并在调用前检测该方法是否存在。
 
 ```ts
 // isOffline()
 const offline = host.network.isOffline();
 // request(request)
 const result = await host.network.request({
-  url: "https://example.com/data.json", method: "GET", timeoutMs: 10000,
+  url: "https://api.example.com/data.json", method: "GET", timeoutMs: 10000,
 });
 if (!result.ok) {
   host.ui.notify({ level: "error", message: result.error.message });
@@ -552,22 +565,23 @@ if (!result.ok) {
 }
 ```
 
-method 支持 GET/POST/PUT/PATCH/DELETE，body 仅支持文本。默认匿名传输，不附加宿主凭据；禁止 Authorization、Cookie 等保留请求头。只接受绝对 HTTPS URL（本机开发允许 HTTP loopback），离线时快速失败。卸载取消在途请求；当前适配器把多数传输失败/超时/取消映射为 `network-unavailable`，超大响应为 `payload-too-large`。HTTP 4xx/5xx 是 `HostResult.ok: true` 内的 `response.ok: false`，不能只检查外层 ok。
+```ts
+// download(request, options?)
+const audio = await host.network.download(
+  { url: "https://cdn.example.com/song.mp3", timeoutMs: 120000 },
+  { onProgress: (received, total) => total && host.ui.notify({
+    id: "download", level: "info", message: "下载中", progress: received / total, persistent: true,
+  }) },
+);
+if (audio.ok && audio.value.ok)
+  await host.audio.load({ name: "song.mp3", data: audio.value.body });
+```
+
+`method` 支持 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`。请求体为 UTF-8 文本，上限 1 MiB，响应上限 8 MiB。`download` 只接受不带请求体的 `GET`（否则 `invalid-params`），响应上限为 `HTTP_DOWNLOAD_MAX_BYTES_V0`（256 MiB），其余 URL、请求头、超时、离线与错误规则同 `request`。整个响应在内存中缓冲；`onProgress(received, total)` 在收到数据时调用，无 Content-Length 时 `total` 为 `undefined`，回调抛错不会中断下载。URL 须为绝对 HTTPS 地址，本地环回地址也支持 HTTP。`Authorization`、`Cookie` 等保留请求头会被拒绝。离线模式、超时和取消返回 `network-unavailable`，超大响应返回 `payload-too-large`。HTTP 4xx/5xx 仍返回 `HostResult.ok: true`，检查 `result.value.ok` 判断 HTTP 是否成功。
 
 ### `host.github`：受限宿主桥接
 
-此成员在公共类型中存在，但真实宿主**只允许指定身份 `github.auth` 调用**，普通插件直接调用会抛错。以下仅为全部 SDK 方法的签名示例，不是普通插件可运行的功能；不应通过修改插件 ID 冒用身份。具体提供方业务用法请查其独立仓库。
-
-```ts
-// 以下代码仅适用于获准的专用提供方；token 来自用户输入，不能写入源码/日志。
-const identity = await host.github.authenticate(token);
-const current = await host.github.getIdentity();
-host.github.logout();
-// 仅在用户明确触发提交时调用；path 为 GitHub API 相对路径。
-const response = await host.github.post(path, body);
-```
-
-authenticate/getIdentity 返回 `GithubIdentityV0` 状态联合（成功时含 login/id，不含凭据）；post 返回 `HostResult<HttpResponseV0>`。认证先验证再替换保存的凭据；存储失败会拒绝。此处不列举任何插件命令。
+`authenticate(token)`、`getIdentity()`、`logout()` 和 `post(path, body)` 是 `github.auth` 提供方专用接口。普通插件通过声明依赖并使用 `host.commands.execute` 调用该提供方公开的命令，命令合同以提供方文档为准。
 
 ## 12. 国际化、依赖与覆盖
 
@@ -589,7 +603,7 @@ const sub = host.i18n.onLocaleChanged(locale => console.log(locale, host.i18n.t(
 const locale = host.i18n.locale;
 ```
 
-语言按当前 locale、基础语言、default 回退。`LocalizedText` 也可直接写成字符串或 `{ default: "Run", "zh-CN": "执行" }`。希望语言包替换的 React 文案应放入字符串表，不能硬编码。
+字符串表按当前 locale、基础语言、`default` 回退。条目支持纯字符串或 `{ default: "Run", "zh-CN": "执行" }`。同一个 key 可分布在多个已声明文件中，合并后须有 `default`，每种语言只能声明一次。ZIP 中的文件路径为 `resources/<entry>`。需要由语言包替换的 React 文案，通过字符串表和 `host.i18n.t` 提供。
 
 依赖写在完整 manifest，最多 16 项：
 
@@ -649,11 +663,11 @@ token 组：color、font、spacing、lyrics、spectrogram、background、surface
 | spectrogram | background、playhead、lineSegment、wordSegment、gapSegment、waveform |
 | surfaces | appRoot、titleBar、ribbonBar、dropdownMenu、playControls、modalLarge、modalMedium、modalSmall |
 
-background 的 kind 为 solid/gradient/none；surfaces 还支持 image 和 scrim，图片通过 `asset:<name>` 引用包内资源，不能加载远程资源。modalSmall/modalMedium 使用背景时需要满足 modalLarge 回退约束。
+`background.kind` 支持 `solid`、`gradient` 和 `none`。`surfaces` 还支持 `kind: "image"` 和可选的 `scrim` 叠色。图片用 `value: "asset:cover.png"` 引用包内资源。设置 `modalSmall` 或 `modalMedium` 背景前须提供 `modalLarge` 回退。`light` 或 `dark` 覆盖 `color.accent` 或某个 surface 时，基础 token 须定义对应项。
 
 把图片和字体平铺在主题项目根目录的 `assets/` 下，例如 `assets/cover.png`。运行 `pnpm run pack` 后，ZIP 的 `manifest.json` 顶层会生成 `"assets": { "cover.png": { "mime": "image/png" } }`，图片原始字节位于 `assets/cover.png`。资源名区分大小写，最多 64 个字符，以 ASCII 字母或数字开头，其余字符可用字母、数字、点、下划线和连字符。图片支持 PNG、JPG/JPEG、WebP、GIF 和 SVG，每个文件最多 3 MiB。字体支持 WOFF2、WOFF、TTF 和 OTF，每个文件最多 50 MiB。每个主题最多 30 个图片和字体文件，ZIP 解压后的总大小上限为 64 MiB。
 
-可选 `styles: ["theme.css"]` 引入受校验 CSS，例如：
+可通过 `styles: ["theme.css"]` 引入受校验的 CSS，包内资源使用 `url(asset:cover.png)` 或对应的字体文件名。
 
 ```css
 [data-slot="lyric-editor"] [data-part="lyric-word"] { color: #8064ee; }
@@ -661,7 +675,7 @@ background 的 kind 为 solid/gradient/none；surfaces 还支持 image 和 scrim
 
 宿主 slot：app-root、background-layer、title-bar、ribbon-bar、sidebar、lyric-editor、preview、audio-controls、spectrogram、plugin-form。part：lyric-line、lyric-word、form-field、form-group、form-note、form-footer。只能使用协议允许的选择器、属性和资源引用，不能覆盖 `data-amll-protected` 区域。
 
-`scope` 默认为 global；限定插件使用 `"scope": { "pluginId": "example.provider" }`，并声明目标必要依赖。目标可通过 `contributes.themeParts` 发布 `<pluginId>.` 前缀的 part 名称。作用域主题由宿主包装锚点，不要写 `:root` 越界样式。应用、预览、恢复默认和用户 override 由宿主主题 UI 管理，未提供插件可调用的 `host.theme` API。
+`scope` 默认为 `global`。限定插件时使用 `"scope": { "pluginId": "example.provider" }`，并声明目标为必需依赖。目标可通过 `contributes.themeParts` 发布以 `<pluginId>.` 开头的 part。插件作用域主题由宿主添加样式锚点，须省略全局 `color.accent`、`surfaces` 和 `:root` 样式。用户在宿主主题界面应用、预览或恢复主题。
 
 ## 14. 验证与发布
 
@@ -669,8 +683,13 @@ background 的 kind 为 solid/gradient/none；surfaces 还支持 image 和 scrim
 
 示例测试可使用 SDK 的 `@amll-ttml-tool/plugin-sdk-js/testing` 导出的 `MockTrustedJsHost` 与 `createTrustedJsHostUnderTest`；API 的 `runHostContractTests` 位于 `@amll-ttml-tool/plugin-api/testing`。这些是测试工具，不是运行时 host 方法；mock 不能证明真实 DOM、持久化或网络可用。
 
-发布保持 ZIP 字节和 catalog SHA-256 一致；复制整个发布目录，不修改产物内容。不要把开发 source map、凭据、用户文档或未声明文件打入包。外部插件的发布、版本和专有命令由其自身仓库维护。
+本地验证商店安装时，给 `pack` 和 `serve` 传入同一个输出目录，让 catalog 和 ZIP 位于同一目录。
 
-所有远程目录条目（含官方源）必须携带 64 位小写十六进制 `sha256`。宿主在解包、授权和持久化前校验下载包的实际字节，并核对包的 id、version、API version 与目录一致。旧的无摘要目录和缓存不再接受；失效缓存不携带旧 ETag 发起刷新，刷新失败保留已有有效目录与安装。
+```sh
+pnpm run pack --out-dir dist/store
+pnpm serve --out-dir dist/store
+```
 
-远程执行仅支持经安装的 ZIP/JSON 包。官方 beta 源的 artifact 相对 URL 按其 catalog 地址解析，通过匿名网络传输获取；同源 `public/plugins/catalog.json` 可作为显式配置的目录源，规则相同。旧同源裸 ESM 和外部裸 ESM 均不再加载；已有裸模块授权也不能绕过安装。把旧模块打成单入口包并发布摘要后，用户须重新安装授权。目录刷新仅更新可用版本信息，启动、重新启用及离线恢复执行已安装并验证的本地 Blob；新目录不能直接替换执行字节。开发目录仍使用明确的会话授权合同。
+把 `serve` 打印的 catalog URL 添加到「管理插件 → 插件设置」的第三方提供者列表，再到「可用插件 → 在线」刷新。宿主以 catalog URL 为基准解析每条 `entry`。Toolkit 的默认输出将 catalog 写入 `dist/plugins/`，而生成的 `entry` 以 `plugins/store/` 开头。若发布默认输出，须将 catalog 放在站点根目录，或将条目的相对路径改为 `store/<sha256>.zip` 后继续在 `/plugins/` 提供 catalog。
+
+商店支持 ZIP 和 JSON 包。每条 catalog 记录须带 64 位小写十六进制 `sha256`。宿主先校验下载包的字节摘要，再核对包的 ID、版本和 API 版本。发布时保留包的原始字节。Web 商店的 catalog 和安装包须能通过浏览器跨域读取。刷新目录只更新可用版本信息，已安装的功能插件继续使用本地已验证的模块。

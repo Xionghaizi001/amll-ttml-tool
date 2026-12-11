@@ -170,6 +170,14 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 		getProjectInfo: () =>
 			options.project ?? { projectId: "test-project", fileName: "lyric.ttml" },
 		getAudioState: media.audio.getState,
+		loadAudio: async (file) => {
+			const result = await media.audio.load({
+				name: file.name,
+				type: file.type,
+				data: await file.arrayBuffer(),
+			});
+			if (!result.ok) throw new Error(result.error.message);
+		},
 		subscribeAudioChanges: (listener) => {
 			const d = media.audio.onChanged(listener);
 			return () => d.dispose();

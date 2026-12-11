@@ -6,9 +6,9 @@ import { validate } from "./schema/validator";
 import type { HttpRequestV0, ParseIssue, ParseResult } from "./types";
 
 /**
- * Headers a plugin may never set through `network.http`. Credentials are a
- * host concern (trust-model red line: identities stay behind host ports), and
- * hop-by-hop / origin-controlled headers belong to the transport.
+ * Headers reserved from the ordinary plugin request header map. Host account
+ * credentials stay behind host ports. Hop-by-hop and origin-controlled headers
+ * belong to the transport.
  */
 export const HTTP_FORBIDDEN_REQUEST_HEADERS_V0 = [
 	"authorization",

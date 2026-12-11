@@ -521,42 +521,51 @@ export class LyricFileFlow {
 	}
 
 	private loadAudioFile(file: File): void {
+		void this.loadAudio(file).catch((error) => {
+			this.ports.logError(
+				`Failed to load audio or extract metadata: ${file.name}`,
+				error,
+			);
+		});
+	}
+
+	/** 装载音频并合并其标签元数据；解码失败时 reject（插件 `audio.load` 使用）。 */
+	async loadAudio(file: File): Promise<void> {
 		const expectedRevision = this.ports.documents.getRevision();
 		const defaultAuthor = this.ports.getDefaultAuthor();
-		void this.ports
-			.loadAudio(file)
-			.then((metadata) => {
-				this.ports.documents.transact(
-					{
-						source: "system",
-						label: "Import audio metadata",
-						expectedRevision,
-					},
-					(prev) => {
-						const nextMetadata = prev.metadata.map((item) => ({
-							...item,
-							value: [...item.value],
-						}));
-						const metadataChanged = mergeExtractedLyricMetadata(
-							nextMetadata,
-							metadata,
-						);
-						const defaultChanged = applyDefaultTtmlAuthorMetadata(
-							nextMetadata,
-							defaultAuthor,
-						);
+		const metadata = await this.ports.loadAudio(file);
+		// The audio is loaded; a metadata merge conflict is logged, not a load failure.
+		try {
+			this.ports.documents.transact(
+				{
+					source: "system",
+					label: "Import audio metadata",
+					expectedRevision,
+				},
+				(prev) => {
+					const nextMetadata = prev.metadata.map((item) => ({
+						...item,
+						value: [...item.value],
+					}));
+					const metadataChanged = mergeExtractedLyricMetadata(
+						nextMetadata,
+						metadata,
+					);
+					const defaultChanged = applyDefaultTtmlAuthorMetadata(
+						nextMetadata,
+						defaultAuthor,
+					);
 
-						if (!metadataChanged && !defaultChanged) return;
-						prev.metadata = nextMetadata;
-					},
-				);
-			})
-			.catch((error) => {
-				this.ports.logError(
-					`Failed to load audio or extract metadata: ${file.name}`,
-					error,
-				);
-			});
+					if (!metadataChanged && !defaultChanged) return;
+					prev.metadata = nextMetadata;
+				},
+			);
+		} catch (error) {
+			this.ports.logError(
+				`Failed to load audio or extract metadata: ${file.name}`,
+				error,
+			);
+		}
 	}
 
 	private notifyUnsupportedFormat(extension: string): void {

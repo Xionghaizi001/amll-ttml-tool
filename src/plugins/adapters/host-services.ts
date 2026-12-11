@@ -87,7 +87,7 @@ export * from "$/modules/audio/adapters/plugin-audio";
 /**
  * The plugin network port, shared by every tier that gets a network surface
  * (trusted-js today). One port means one URL/header policy, one offline
- * switch and one "no credentials" transport for all plugins.
+ * switch and one transport for all plugins. It never attaches host credentials.
  */
 export const pluginNetworkPort = createPluginNetworkPort({
 	fetch: (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__

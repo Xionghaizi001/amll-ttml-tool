@@ -247,7 +247,7 @@ Contribution 不是任意 UI 注入。trusted-js 通过 SDK 注册声明式 cont
 | `ui.form` | 声明式表单 | `ui.showForm` |
 | `storage.kv` | 插件命名空间 KV | `storage.kv` |
 | `files.local` | 会话内访问用户选择的本地文件，清单 `fileExtensions` 可指定默认后缀 | `files.open` |
-| `network.http` | 无凭据匿名 HTTP；必须同时声明 `storage.kv`，将网络资源放入插件自己的 IndexedDB 空间 | `network.request` |
+| `network.http` | 无凭据匿名 HTTP；必须同时声明 `storage.kv`，将网络资源放入插件自己的 IndexedDB 空间 | `network.request`、`network.download` |
 | `extensions.<reverse-domain>.<name>` | 定制扩展能力 | 由具体宿主约定 |
 
 能力匹配是精确匹配，不支持通配符。capability 是展示与文档声明；trusted-js 已被视为全权代码，其 SDK 能力面主要用于兼容与资源生命周期，不能阻止插件绕过 facade 使用 Web API。
@@ -530,7 +530,7 @@ trusted-js 的边界全部发生在代码执行之前：
 - 只允许绝对 HTTPS URL，以及 `localhost`、`127.0.0.1`、`[::1]` 的 HTTP；拒绝 URL 凭据和其他 scheme；
 - 禁止插件设置 `authorization`、cookie、proxy authorization、host、origin、referer 和 hop-by-hop header；
 - `fetch` 固定使用 `credentials: "omit"`、`redirect: "error"`、`referrerPolicy: "no-referrer"`；
-- 请求体最多 1 MiB，响应体最多 8 MiB；默认超时 30 秒，最大 120 秒；卸载会取消请求；
+- 请求体最多 1 MiB，响应体最多 8 MiB（`download` 为无请求体 GET，最多 256 MiB，带进度回调）；默认超时 30 秒，最大 120 秒；卸载会取消请求；
 - 离线开关拒绝经该 port 发起的新请求；浏览器/Tauri WebView 的 CORS 规则仍适用。
 
 该端口为调用方提供匿名请求、大小限额、超时与取消能力，避免宿主主动附带用户凭据。trusted-js 可以绕过该 port 直接联网，离线开关只控制该端口的请求，不承担网络隔离或防数据外传职责。

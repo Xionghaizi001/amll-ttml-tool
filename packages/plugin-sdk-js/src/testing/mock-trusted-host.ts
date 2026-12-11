@@ -3,6 +3,8 @@ import type {
 	Capability,
 	FormResultV0,
 	FormSchemaV0,
+	HostResult,
+	HttpBinaryResponseV0,
 	HttpRequestV0,
 	HttpResponseV0,
 	JsonValue,
@@ -18,6 +20,7 @@ import {
 	applyDocumentOpsV0,
 	FILE_EXTENSION_WILDCARD_WARNING,
 	formatPluginString,
+	HTTP_DOWNLOAD_MAX_BYTES_V0,
 	localizeText,
 	normalizeFileExtensions,
 	parseHttpRequest,
@@ -28,6 +31,7 @@ import type {
 	DisposableV0,
 	DocumentChangedEventV0,
 	TrustedJsApplyEditOptionsV0,
+	TrustedJsAudioFileV0,
 	TrustedJsCommandRegistrationV0,
 	TrustedJsFileV0,
 	TrustedJsFormatProviderV0,
@@ -57,6 +61,12 @@ export interface MockTrustedJsHostOptions {
 	onRequest?: (
 		request: HttpRequestV0,
 	) => HttpResponseV0 | Promise<HttpResponseV0>;
+	/** Scripted transport for `network.download`; absent = every download fails as unavailable. */
+	onDownload?: (
+		request: HttpRequestV0,
+	) => HttpBinaryResponseV0 | Promise<HttpBinaryResponseV0>;
+	/** Scripted decoder for `audio.load`; throw to simulate a decode failure. */
+	onLoadAudio?: (file: TrustedJsAudioFileV0) => void | Promise<void>;
 	/** Scripted file selection. Return null to simulate cancellation. */
 	onOpenFile?: (
 		mode: "read" | "readwrite",
@@ -185,6 +195,9 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	readonly edits: MockTrustedJsEditRecord[] = [];
 	/** Every request that passed validation, in order (offline ones included). */
 	readonly requests: HttpRequestV0[] = [];
+	/** Every audio file accepted by `audio.load`, in order. */
+	readonly loadedAudio: { name: string; type?: string; byteLength: number }[] =
+		[];
 
 	private snapshot: PluginDocumentV0;
 	private selectionState: PluginSelectionV0;
@@ -342,6 +355,50 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	}
 	readonly audio: TrustedJsHostV0["audio"] = {
 		getState: () => clone(this.audioState),
+		load: async (file) => {
+			if (this.disposed)
+				return {
+					ok: false,
+					error: { code: "cancelled", message: "mock host is disposed" },
+				};
+			if (
+				!file ||
+				typeof file.name !== "string" ||
+				!/\.[A-Za-z0-9]+$/.test(file.name) ||
+				!(file.data instanceof ArrayBuffer) ||
+				file.data.byteLength === 0
+			)
+				return {
+					ok: false,
+					error: {
+						code: "invalid-params",
+						message: "expected a named audio file with data",
+					},
+				};
+			try {
+				await this.options.onLoadAudio?.(file);
+			} catch (error) {
+				return {
+					ok: false,
+					error: {
+						code: "internal",
+						message: String(error instanceof Error ? error.message : error),
+					},
+				};
+			}
+			this.loadedAudio.push({
+				name: file.name,
+				type: file.type,
+				byteLength: file.data.byteLength,
+			});
+			this.setAudioState({
+				...this.audioState,
+				engineState: "ready",
+				loaded: true,
+				currentTimeMs: 0,
+			});
+			return { ok: true, value: null };
+		},
 		onChanged: (listener) => {
 			this.audioListeners.add(listener);
 			return {
@@ -670,6 +727,54 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 
 	readonly network: TrustedJsHostV0["network"] = {
 		isOffline: () => this.offlineState,
+		download: async (request, options) => {
+			const parsed = parseHttpRequest(request);
+			const issues = parsed.ok ? [] : [...parsed.issues];
+			if (
+				parsed.ok &&
+				((parsed.value.method ?? "GET") !== "GET" ||
+					parsed.value.body !== undefined)
+			)
+				issues.push({
+					path: "/method",
+					message: "download is a GET without body",
+				});
+			if (!parsed.ok || issues.length > 0)
+				return {
+					ok: false,
+					error: {
+						code: "invalid-params",
+						message: issues
+							.map((issue) => `${issue.path || "/"}: ${issue.message}`)
+							.join("; "),
+					},
+				};
+			this.requests.push(clone(parsed.value));
+			const unavailable = (message: string): HostResult<never> => ({
+				ok: false,
+				error: { code: "network-unavailable", message },
+			});
+			if (this.offlineState)
+				return unavailable("the host offline switch is on");
+			if (this.options.onDownload === undefined)
+				return unavailable(
+					"no download transport is scripted for this mock host",
+				);
+			try {
+				const { body, ...meta } = await this.options.onDownload(parsed.value);
+				if (body.byteLength > HTTP_DOWNLOAD_MAX_BYTES_V0)
+					return {
+						ok: false,
+						error: { code: "payload-too-large", message: "response too large" },
+					};
+				options?.onProgress?.(body.byteLength, body.byteLength);
+				return { ok: true, value: { ...clone(meta), body: body.slice(0) } };
+			} catch (error) {
+				return unavailable(
+					String(error instanceof Error ? error.message : error),
+				);
+			}
+		},
 		request: async (request) => {
 			const parsed = parseHttpRequest(request);
 			if (!parsed.ok)

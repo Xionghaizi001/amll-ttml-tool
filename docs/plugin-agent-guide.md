@@ -37,14 +37,14 @@
 | 侧栏、设置页、对话框、附加标记、词编辑器 | views.registerView、ui.openView / closeView | [视图](./plugin-development-guide.md#7-表单通知与视图) |
 | 自定义编辑模式和 Ribbon 项目 | views.registerMode、views.registerRibbonBar | [模式与 Ribbon](./plugin-development-guide.md#7-表单通知与视图) |
 | 复用多选、拖拽和右键菜单 | editor.useLineList / LineContextMenu | [编辑器](./plugin-development-guide.md#7-表单通知与视图) |
-| 只读播放状态 | audio.getState / onChanged | [音频](./plugin-development-guide.md#8-音频与-bpm) |
+| 播放状态、装载音频 | audio.getState / onChanged / load | [音频](./plugin-development-guide.md#8-音频与-bpm) |
 | 节拍显示、输入和校准 | bpm.connect / setTapMode / getTapKeyLabel / applyCalibration / getState / onChanged / setScale / setFollowPlaybackRate / setShowBeatLines / tap / reset | [BPM 全部方法](./plugin-development-guide.md#8-音频与-bpm) |
 | 分词与设置 | segmentation.isKanaOnly / getConfig / setConfig / segmentText | [分词](./plugin-development-guide.md#9-分词与罗马音预测) |
 | 编辑器罗马音建议 | romanization.registerPredictor | [预测](./plugin-development-guide.md#9-分词与罗马音预测) |
 | 文件格式转换 | formats.register | [格式](./plugin-development-guide.md#10-格式转换) |
 | 读写用户选定的本地文件、分块加载大型文件 | files.open / readChunk / write / close | [文件访问](./plugin-development-guide.md#hostfiles) |
 | 插件私有 JSON 持久化 | storage.kv.get / set / delete / keys | [存储](./plugin-development-guide.md#11-存储网络与专用桥接) |
-| 匿名 HTTP | network.request / isOffline | [网络](./plugin-development-guide.md#11-存储网络与专用桥接) |
+| 匿名 HTTP、二进制下载 | network.request / download / isOffline | [网络](./plugin-development-guide.md#11-存储网络与专用桥接) |
 | 专用认证桥（普通插件不可调用） | github.authenticate / getIdentity / logout / post | [身份限制](./plugin-development-guide.md#11-存储网络与专用桥接) |
 | 国际化文案 | i18n.t / onLocaleChanged | [国际化](./plugin-development-guide.md#12-国际化依赖与覆盖) |
 | 主题样式、语言或图标覆盖 | manifest + 声明式包资源，没有对应 host 写入方法 | [资源](./plugin-development-guide.md#12-国际化依赖与覆盖)、[主题](./plugin-development-guide.md#13-主题能力) |
