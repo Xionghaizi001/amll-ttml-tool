@@ -8,10 +8,6 @@
 			"tryRestart": "Coba masuk kembali ke aplikasi",
 			"details": "Informasi kesalahan umum:"
 		},
-		"update": {
-			"updateAvailable": "Versi baru tersedia: {version}",
-			"installError": "Gagal menginstal pembaruan"
-		},
 		"empty": {
 			"title": "Tidak ada baris lirik",
 			"description": "Tambahkan baris lirik baru di panel atas atau buka / impor lirik yang sudah ada dari bilah menu"
@@ -140,14 +136,6 @@
 				"interval": "Interval Simpan (menit)",
 				"limit": "Jumlah Cadangan yang Disimpan"
 			}
-		},
-		"about": {
-			"update": "Pembaruan Perangkat Lunak",
-			"newVersion": "Versi Baru",
-			"updateNow": "Perbarui Sekarang",
-			"downloading": "Mengunduh pembaruan...",
-			"ready": "Pembaruan telah siap, mulai ulang aplikasi untuk menerapkan.",
-			"restart": "Mulai Ulang Aplikasi"
 		},
 		"group": {
 			"display": "Tampilan",
@@ -398,9 +386,7 @@
 	},
 	"aboutModal": {
 		"appName": "Apple Music-like lyrics TTML Tools",
-		"description": "Alat pengeditan dan penyelarasan waktu lirik TTML untuk ekosistem lirik bergaya Apple Music",
-		"buildDate": "Tanggal Pembuatan: {date}",
-		"gitCommit": "Git Commit: {commit}"
+		"description": "Alat pengeditan dan penyelarasan waktu lirik TTML untuk ekosistem lirik bergaya Apple Music"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Tidak dapat memilih waktu akhir ini",

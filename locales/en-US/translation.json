@@ -8,10 +8,6 @@
 			"tryRestart": "Try reloading the app",
 			"details": "Approximate error info:"
 		},
-		"update": {
-			"updateAvailable": "Update available: {version}",
-			"installError": "Error when installing update"
-		},
 		"empty": {
 			"title": "No lyric lines",
 			"description": "Add new lyric lines in the top panel or open/import existing lyrics from the menu"
@@ -168,14 +164,6 @@
 				"spectral": "Spectral",
 				"wsola": "WSOLA"
 			}
-		},
-		"about": {
-			"update": "Update",
-			"newVersion": "New version",
-			"updateNow": "Update now",
-			"downloading": "Downloading update...",
-			"ready": "Update is ready. Restart the application for it to take effect.",
-			"restart": "Restart"
 		},
 		"group": {
 			"display": "Display",
@@ -476,9 +464,15 @@
 	"aboutModal": {
 		"appName": "Apple Music-like Lyrics TTML Tool",
 		"description": "A Word-by-Word TTML Editing and Timeline Tool for Apple Music-like Lyrics",
-		"buildDate": "Build Date: {date}",
-		"gitCommit": "Git Commit: {commit}",
-		"unknown": "unknown"
+		"buildInfo": "Build information",
+		"buildDate": "Build date: {date} (branch: {branch})",
+		"gitCommit": "Git commit: {commit}",
+		"unknown": "unknown",
+		"acknowledgements": "Acknowledgements",
+		"originalAuthors": "Original authors and contributors",
+		"upstreamRepository": "Original · upstream repository",
+		"maintainer": "Current version maintained by Xionghaizi001",
+		"checkUpdate": "Check for updates"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Cannot select this end time",

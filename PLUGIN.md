@@ -247,7 +247,7 @@ Contribution 不是任意 UI 注入。trusted-js 通过 SDK 注册声明式 cont
 | `ui.form` | 声明式表单 | `ui.showForm` |
 | `storage.kv` | 插件命名空间 KV | `storage.kv` |
 | `files.local` | 会话内访问用户选择的本地文件，清单 `fileExtensions` 可指定默认后缀 | `files.open` |
-| `network.http` | 无凭据匿名 HTTP；必须同时声明 `storage.kv`，将网络资源放入插件自己的 IndexedDB 空间 | `network.request`、`network.download` |
+| `network.http` | HTTP 请求和下载，可使用插件自行取得的授权值。必须同时声明 `storage.kv` | `network.request`、`network.requestWithAuthorization`、`network.download` |
 | `extensions.<reverse-domain>.<name>` | 定制扩展能力 | 由具体宿主约定 |
 
 能力匹配是精确匹配，不支持通配符。capability 是展示与文档声明；trusted-js 已被视为全权代码，其 SDK 能力面主要用于兼容与资源生命周期，不能阻止插件绕过 facade 使用 Web API。
@@ -525,15 +525,16 @@ trusted-js 的边界全部发生在代码执行之前：
 
 凭据注入、API/代理 URL 选择、401/业务 code 解释与 JSON 数据校验归宿主业务接入层，不能把公共传输直接暴露为带凭据的插件代理。NCM 等接口可能在 URL 或响应中携带凭据，公共错误及插件日志只记录固定失败原因，不记录 URL、响应正文或原始 transport 错误。当前返回完整缓冲响应，下载大文件须考虑分块与合并缓冲的内存；真正流式写盘随实际消费者实现。
 
-`network.http` host port 的策略是“匿名、有限、可取消”：
+`network.http` host port 采用以下限制。
 
 - 只允许绝对 HTTPS URL，以及 `localhost`、`127.0.0.1`、`[::1]` 的 HTTP；拒绝 URL 凭据和其他 scheme；
-- 禁止插件设置 `authorization`、cookie、proxy authorization、host、origin、referer 和 hop-by-hop header；
+- 普通请求头禁止设置 `authorization`、cookie、proxy authorization、host、origin、referer 和 hop-by-hop header；
+- `requestWithAuthorization` 只向清单声明的精确 HTTPS 主机默认端口发送插件提供的授权值；
 - `fetch` 固定使用 `credentials: "omit"`、`redirect: "error"`、`referrerPolicy: "no-referrer"`；
 - 请求体最多 1 MiB，响应体最多 8 MiB（`download` 为无请求体 GET，最多 256 MiB，带进度回调）；默认超时 30 秒，最大 120 秒；卸载会取消请求；
-- 离线开关拒绝经该 port 发起的新请求；浏览器/Tauri WebView 的 CORS 规则仍适用。
+- 离线开关拒绝经该 port 发起的新请求。Web 端遵守 CORS，跨域授权请求需要服务端允许 `Authorization` 请求头。Tauri 使用原生 HTTP。
 
-该端口为调用方提供匿名请求、大小限额、超时与取消能力，避免宿主主动附带用户凭据。trusted-js 可以绕过该 port 直接联网，离线开关只控制该端口的请求，不承担网络隔离或防数据外传职责。
+该端口提供大小限额、超时和取消能力，宿主账户凭据依旧由专用业务接口管理。trusted-js 可以绕过该 port 直接联网，离线开关只控制该端口的请求，不承担网络隔离或防数据外传职责。
 
 宿主持有的 PAT、登录态和服务端 token 不应出现在 `PluginDocumentV0`、插件 KV 或日志中，公开 API 不提供凭据原文。用户通过 consent 决定是否运行插件；业务 API 在服务端鉴权。trusted-js 可借宿主能力操作用户数据及以当前登录身份调用 API，前端对象隐藏不构成凭据隔离。
 

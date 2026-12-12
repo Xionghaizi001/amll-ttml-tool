@@ -8,10 +8,6 @@
 			"tryRestart": "Zkuste aplikaci znovu načíst",
 			"details": "Přibližné informace o chybě:"
 		},
-		"update": {
-			"updateAvailable": "Dostupná aktualizace: {version}",
-			"installError": "Chyba při instalaci aktualizace"
-		},
 		"empty": {
 			"title": "Žádné řádky titulek",
 			"description": "Přidejte nové řádky titulek v horním panelu nebo otevřete/importujte existující titulky z nabídky"
@@ -125,14 +121,6 @@
 				"interval": "Interval ukládání (minuty)",
 				"limit": "Počet snímků k uchování"
 			}
-		},
-		"about": {
-			"update": "Aktualizace",
-			"newVersion": "Nová verze",
-			"updateNow": "Aktualizovat nyní",
-			"downloading": "Stahování aktualizace...",
-			"ready": "Aktualizace je připravena. Restartujte aplikaci, aby se projevila.",
-			"restart": "Restartovat"
 		},
 		"group": {
 			"display": "Zobrazení",
@@ -379,9 +367,7 @@
 	},
 	"aboutModal": {
 		"appName": "Nástroj TTML pro titulky ve stylu Apple Music",
-		"description": "Nástroj pro úpravu a časování TTML po slovech pro titulky ve stylu Apple Music",
-		"buildDate": "Datum sestavení: {date}",
-		"gitCommit": "Git commit: {commit}"
+		"description": "Nástroj pro úpravu a časování TTML po slovech pro titulky ve stylu Apple Music"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Nelze vybrat tento čas konce",

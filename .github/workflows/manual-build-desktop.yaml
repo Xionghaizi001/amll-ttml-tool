@@ -7,3 +7,4 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/build-tauri.yaml
+    secrets: inherit

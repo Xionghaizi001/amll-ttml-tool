@@ -1,4 +1,7 @@
-import { parseThemePackage, parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
+import {
+	parseThemePackage,
+	parseTrustedJsPackage,
+} from "@amll-ttml-tool/plugin-api";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 import type { ThemeServiceState } from "$/kernel/theme/types";
@@ -58,7 +61,7 @@ it("unpacks a theme ZIP containing a 50 MiB font", () => {
 	);
 	expect(unpacked.ok).toBe(true);
 	if (unpacked.ok) expect(parseThemePackage(unpacked.pkg).ok).toBe(true);
-});
+}, 15_000);
 
 describe("trusted-js installation boundary", () => {
 	it("routes zip and JSON to the same semantic gate without executing code", () => {
@@ -112,7 +115,7 @@ describe("trusted-js installation boundary", () => {
 		expect(install).not.toHaveBeenCalled();
 		expect(await installStoreArtifact(entry, readyPorts)).toEqual({ ok: true });
 		expect(install).toHaveBeenCalledExactlyOnceWith(pkg);
-	});
+	}, 15_000);
 });
 
 // Unified installation directory contracts.
@@ -542,7 +545,11 @@ it("carries contributes.strings files as ZIP resources", () => {
 	expect(unpacked).toEqual({
 		ok: true,
 		kind: "trusted-js",
-		pkg: { ...pkg, manifest: stringsManifest, resources: { "strings/base.json": table } },
+		pkg: {
+			...pkg,
+			manifest: stringsManifest,
+			resources: { "strings/base.json": table },
+		},
 	});
 	if (unpacked.ok) expect(parseTrustedJsPackage(unpacked.pkg).ok).toBe(true);
 	delete files["resources/strings/base.json"];

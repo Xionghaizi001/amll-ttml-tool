@@ -177,6 +177,7 @@ describe("TrustedJsPluginService activation contract", () => {
 			...bundledEntry("consent", () => undefined),
 			loadModule: undefined,
 			entry: "/plugin.js",
+			moduleBlob: new Blob(["export const activate = () => {};"]),
 		};
 		const loading = service.load(entry);
 		expect(await service.load(entry)).toMatchObject({
@@ -263,15 +264,15 @@ describe("TrustedJsPluginService activation contract", () => {
 				version: "1.0.0",
 				apiVersion: PLUGIN_API_VERSION,
 				entry: "/plugins/remote.js",
+				moduleBlob: new Blob(["export const activate = () => {};"]),
 				firstParty,
 			});
 			expect(requestConsent).toHaveBeenCalledTimes(1);
 			expect(importModule).not.toHaveBeenCalled();
 			approve(true);
 			expect(await loading).toEqual({ ok: true });
-			expect(importModule).toHaveBeenCalledWith(
-				"https://app.test/plugins/remote.js",
-			);
+			expect(importModule).toHaveBeenCalledOnce();
+			expect(importModule.mock.calls[0][0]).toMatch(/^blob:/);
 		},
 	);
 
@@ -286,6 +287,7 @@ describe("TrustedJsPluginService activation contract", () => {
 				version: "1.0.0",
 				apiVersion: PLUGIN_API_VERSION,
 				entry: "/plugins/remote.js",
+				moduleBlob: new Blob(["export const activate = () => {};"]),
 				firstParty: true,
 			}),
 		).toMatchObject({ ok: false, reason: "consent-declined" });
@@ -302,6 +304,7 @@ describe("TrustedJsPluginService activation contract", () => {
 			apiVersion: PLUGIN_API_VERSION,
 			entry: "/plugins/remote.js",
 			firstParty: true,
+			moduleBlob: new Blob(["export const activate = () => {};"]),
 			consentKey: "artifact-v1",
 		};
 		expect(await service.load(entry)).toEqual({ ok: true });

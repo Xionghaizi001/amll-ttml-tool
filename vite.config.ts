@@ -1,4 +1,3 @@
-import { exec } from "node:child_process";
 import { resolve } from "node:path";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -34,36 +33,6 @@ const plugins: PluginOption = [
 		paths: ["./locales"],
 		namespaceResolution: "basename",
 	}),
-	{
-		name: "buildmeta",
-		async resolveId(id) {
-			if (id === "virtual:buildmeta") {
-				return id;
-			}
-		},
-		async load(id) {
-			if (id === "virtual:buildmeta") {
-				let gitCommit = "unknown";
-
-				try {
-					gitCommit = await new Promise<string>((resolve, reject) =>
-						exec("git rev-parse HEAD", (err, stdout) => {
-							if (err) {
-								reject(err);
-							} else {
-								resolve(stdout.trim());
-							}
-						}),
-					);
-				} catch {}
-
-				return `
-					export const BUILD_TIME = "${new Date().toISOString()}";
-					export const GIT_COMMIT = "${gitCommit}";
-				`;
-			}
-		},
-	},
 	VitePWA({
 		injectRegister: null,
 		disable: !!process.env.TAURI_PLATFORM,

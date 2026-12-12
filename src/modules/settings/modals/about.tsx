@@ -1,30 +1,19 @@
-import { BUILD_TIME, GIT_COMMIT } from "virtual:buildmeta";
-import {
-	CheckmarkCircle24Regular,
-	CloudArrowDown24Regular,
-} from "@fluentui/react-icons";
-import {
-	Badge,
-	Box,
-	Button,
-	Card,
-	Flex,
-	Heading,
-	Link,
-	Progress,
-	Text,
-} from "@radix-ui/themes";
+import { Button, Flex, Heading, Link, Text } from "@radix-ui/themes";
 import { useTranslation } from "react-i18next";
-import { useAppUpdate } from "$/utils/useAppUpdate";
+import originalAuthorAvatar from "$/assets/about/amll-dev.png";
+import maintainerAvatar from "$/assets/about/Xionghaizi001.png";
+import styles from "./about.module.css";
+
+const buildTime = import.meta.env.VITE_BUILD_TIME || "本地构建";
+const buildCommit = import.meta.env.VITE_BUILD_COMMIT || "unknown";
+const buildBranch = import.meta.env.VITE_BUILD_BRANCH || "local";
+const repository = "https://github.com/Xionghaizi001/amll-ttml-tool";
 
 export const SettingsAboutTab = () => {
 	const { t } = useTranslation();
-	const { status, update, progress, installUpdate } = useAppUpdate();
-
-	const showUpdateCard = ["available", "downloading", "ready"].includes(status);
 
 	return (
-		<Flex direction="column" gap="4">
+		<div className={styles.about}>
 			<Flex direction="column" gap="1">
 				<Heading size="4">
 					{t("aboutModal.appName", "Apple Music-like lyrics TTML Tools")}
@@ -37,108 +26,83 @@ export const SettingsAboutTab = () => {
 				</Text>
 			</Flex>
 
-			<Card>
-				<Flex direction="column" gap="2">
-					<Flex direction="column" gap="1">
-						<Text as="div" size="2">
-							{t("aboutModal.buildDate", "构建日期：{date}", {
-								date: BUILD_TIME,
-							})}
-						</Text>
-						<Text as="div" size="2">
-							{t("aboutModal.gitCommit", "Git 提交：{commit}", {
-								commit:
-									GIT_COMMIT === "unknown" ? (
-										t("aboutModal.unknown", "unknown")
-									) : (
-										<Link
-											href={`https://github.com/amll-dev/amll-ttml-tool/commit/${GIT_COMMIT}`}
-											target="_blank"
-											rel="noreferrer"
-										>
-											{GIT_COMMIT}
-										</Link>
-									),
-							})}
-						</Text>
-					</Flex>
-				</Flex>
-			</Card>
+			<section
+				className={styles.infoCard}
+				aria-label={t("aboutModal.buildInfo", "构建信息")}
+			>
+				<Text as="div" size="2">
+					{t("aboutModal.buildDate", "构建日期：{date}（当前分支：{branch}）", {
+						date: buildTime,
+						branch: buildBranch,
+					})}
+				</Text>
+				<Text as="div" size="2">
+					{t("aboutModal.gitCommit", "Git 提交：{commit}", {
+						commit:
+							buildCommit === "unknown" ? (
+								t("aboutModal.unknown", "unknown")
+							) : (
+								<Link
+									href={`${repository}/commit/${buildCommit}`}
+									target="_blank"
+									rel="noreferrer"
+								>
+									{buildCommit.slice(0, 7)}
+								</Link>
+							),
+					})}
+				</Text>
+			</section>
 
-			{showUpdateCard && (
-				<Card>
-					<Flex direction="column" gap="3">
-						<Flex align="center" gap="2">
-							<Heading size="3">
-								{t("settings.about.update", "软件更新")}
-							</Heading>
-							{status === "available" && (
-								<Badge color="green">
-									{t("settings.about.newVersion", "新版本")}
-								</Badge>
-							)}
-						</Flex>
+			<section className={styles.creditCard}>
+				<Heading size="3">{t("aboutModal.acknowledgements", "致谢")}</Heading>
+				<div className={styles.credit}>
+					<a
+						className={styles.avatarLink}
+						href="https://github.com/amll-dev"
+						target="_blank"
+						rel="noreferrer"
+						aria-label={t("aboutModal.originalAuthors", "原作者及协作者")}
+					>
+						<img className={styles.avatar} src={originalAuthorAvatar} alt="" />
+					</a>
+					<Text as="div" size="2">
+						{t("aboutModal.originalAuthors", "原作者及协作者")}
+						<br />
+						<Link
+							href="https://github.com/amll-dev/amll-ttml-tool"
+							target="_blank"
+							rel="noreferrer"
+						>
+							{t("aboutModal.upstreamRepository", "原版 · 上游仓库")}
+						</Link>
+					</Text>
+				</div>
+				<div className={styles.credit}>
+					<a
+						className={styles.avatarLink}
+						href="https://github.com/Xionghaizi001"
+						target="_blank"
+						rel="noreferrer"
+						aria-label={t("aboutModal.maintainer", "当前版本维护者")}
+					>
+						<img className={styles.avatar} src={maintainerAvatar} alt="" />
+					</a>
+					<Text as="div" size="2">
+						{t("aboutModal.maintainer", "当前版本由 Xionghaizi001 维护")}
+					</Text>
+				</div>
+			</section>
 
-						<Box>
-							{status === "available" && update && (
-								<Flex direction="column" gap="3">
-									<Flex
-										direction="column"
-										gap="1"
-										style={{
-											padding: "8px",
-											background: "var(--gray-3)",
-											borderRadius: "6px",
-										}}
-									>
-										<Text weight="bold" size="2">
-											{update.version}
-										</Text>
-										<Text size="1" style={{ whiteSpace: "pre-wrap" }}>
-											{update.body}
-										</Text>
-									</Flex>
-									<Flex gap="3">
-										<Button onClick={installUpdate}>
-											<CloudArrowDown24Regular />
-											{t("settings.about.updateNow", "立即更新")}
-										</Button>
-									</Flex>
-								</Flex>
-							)}
-
-							{status === "downloading" && (
-								<Flex direction="column" gap="2">
-									<Flex justify="between">
-										<Text size="2">
-											{t("settings.about.downloading", "正在下载更新...")}
-										</Text>
-										<Text size="2">{progress.toFixed(0)}%</Text>
-									</Flex>
-									<Progress value={progress} />
-								</Flex>
-							)}
-
-							{status === "ready" && (
-								<Flex direction="column" gap="2">
-									<Flex align="center" gap="2">
-										<CheckmarkCircle24Regular color="var(--green-9)" />
-										<Text size="2">
-											{t(
-												"settings.about.ready",
-												"更新已准备就绪，重启应用以生效",
-											)}
-										</Text>
-									</Flex>
-									<Button onClick={() => window.location.reload()}>
-										{t("settings.about.restart", "重启应用")}
-									</Button>
-								</Flex>
-							)}
-						</Box>
-					</Flex>
-				</Card>
-			)}
-		</Flex>
+			<Button asChild variant="outline" className={styles.updateButton}>
+				<a
+					href={`${repository}/releases/tag/${encodeURIComponent(buildBranch)}-release`}
+					target="_blank"
+					rel="noreferrer"
+				>
+					{t("aboutModal.checkUpdate", "检查更新")}
+				</a>
+			</Button>
+		</div>
 	);
 };

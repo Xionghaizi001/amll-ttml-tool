@@ -17,12 +17,10 @@ declare module "virtual:i18next-loader" {
 	export default value;
 }
 
-declare module "virtual:buildmeta" {
-	export const BUILD_TIME: string;
-	export const GIT_COMMIT: string;
-}
-
 interface ImportMetaEnv {
+	readonly VITE_BUILD_TIME?: string;
+	readonly VITE_BUILD_COMMIT?: string;
+	readonly VITE_BUILD_BRANCH?: string;
 	readonly TAURI_ENV_DEBUG?: string;
 	readonly TAURI_ENV_TARGET_TRIPLE?: string;
 	readonly TAURI_ENV_ARCH?: string;

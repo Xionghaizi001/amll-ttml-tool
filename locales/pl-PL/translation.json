@@ -8,10 +8,6 @@
 			"tryRestart": "Spróbuj ponownie załadować aplikację",
 			"details": "Przybliżone informacje o błędzie:"
 		},
-		"update": {
-			"updateAvailable": "Dostępna aktualizacja: {version}",
-			"installError": "Błąd podczas instalacji aktualizacji"
-		},
 		"empty": {
 			"title": "Brak linii tekstu",
 			"description": "Dodaj nowe linie tekstu w górnym panelu lub otwórz/importuj istniejący tekst z menu"
@@ -125,14 +121,6 @@
 				"interval": "Interwał zapisu (minuty)",
 				"limit": "Liczba migawek do zachowania"
 			}
-		},
-		"about": {
-			"update": "Aktualizacja",
-			"newVersion": "Nowa wersja",
-			"updateNow": "Aktualizuj teraz",
-			"downloading": "Pobieranie aktualizacji...",
-			"ready": "Aktualizacja jest gotowa. Uruchom ponownie aplikację, aby zastosować.",
-			"restart": "Uruchom ponownie"
 		},
 		"group": {
 			"display": "Wyświetlanie",
@@ -379,9 +367,7 @@
 	},
 	"aboutModal": {
 		"appName": "Narzędzie TTML dla tekstów w stylu Apple Music",
-		"description": "Narzędzie do edycji i tworzenia osi czasu TTML słowo po słowie dla tekstów w stylu Apple Music",
-		"buildDate": "Data kompilacji: {date}",
-		"gitCommit": "Commit Git: {commit}"
+		"description": "Narzędzie do edycji i tworzenia osi czasu TTML słowo po słowie dla tekstów w stylu Apple Music"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Nie można wybrać tego czasu końcowego",

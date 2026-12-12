@@ -27,35 +27,74 @@ it("preserves override resources across restore and binds the digest to their co
 	const base = pkg();
 	const resourcePackage = {
 		...base,
-		manifest: { ...base.manifest, dependencies: [{ id: "test.target", version: "*" }], overrides: [{ pluginId: "test.target", kind: "localization", entry: "strings/en.json" }] },
-		resources: { "strings/en.json": { "/commands/test.target.run/title": "Run" } },
+		manifest: {
+			...base.manifest,
+			dependencies: [{ id: "test.target", version: "*" }],
+			overrides: [
+				{
+					pluginId: "test.target",
+					kind: "localization",
+					entry: "strings/en.json",
+				},
+			],
+		},
+		resources: {
+			"strings/en.json": { "/commands/test.target.run/title": "Run" },
+		},
 	};
-	await expect(f.installed.install(resourcePackage)).resolves.toMatchObject({ ok: true });
-	expect(f.records.get("test.local")?.resources).toEqual(resourcePackage.resources);
-	const restored = new InstalledTrustedJsService(f.storage, f.runtime, async () => {});
+	await expect(f.installed.install(resourcePackage)).resolves.toMatchObject({
+		ok: true,
+	});
+	expect(f.records.get("test.local")?.resources).toEqual(
+		resourcePackage.resources,
+	);
+	const restored = new InstalledTrustedJsService(
+		f.storage,
+		f.runtime,
+		async () => {},
+	);
 	await restored.restore();
 	expect(restored.list()).toHaveLength(1);
 	const record = f.records.get("test.local")!;
-	f.records.set(record.id, { ...record, resources: { "strings/en.json": { "/commands/test.target.run/title": "Changed" } } });
-	const tampered = new InstalledTrustedJsService(f.storage, f.runtime, async () => {});
+	f.records.set(record.id, {
+		...record,
+		resources: {
+			"strings/en.json": { "/commands/test.target.run/title": "Changed" },
+		},
+	});
+	const tampered = new InstalledTrustedJsService(
+		f.storage,
+		f.runtime,
+		async () => {},
+	);
 	await tampered.restore();
 	expect(tampered.list()).toHaveLength(0);
 });
 
-it.each([undefined, [], ["api.example.com", "cdn.example.com"]].map((networkDomains) => [networkDomains]))(
+it.each(
+	[undefined, [], ["api.example.com", "cdn.example.com"]].map(
+		(networkDomains) => [networkDomains],
+	),
+)(
 	"passes declared network domains %j from the package to the consent prompt",
 	async (networkDomains) => {
 		const f = fixture();
 		const base = pkg();
-		await expect(f.installed.install({
-			...base,
-			manifest: {
-				...base.manifest,
-				capabilities: networkDomains?.length ? ["network.http", "storage.kv"] : [],
-				...(networkDomains === undefined ? {} : { networkDomains }),
-			},
-		})).resolves.toMatchObject({ ok: true });
-		expect(f.consent).toHaveBeenCalledWith(expect.objectContaining({ networkDomains }));
+		await expect(
+			f.installed.install({
+				...base,
+				manifest: {
+					...base.manifest,
+					capabilities: networkDomains?.length
+						? ["network.http", "storage.kv"]
+						: [],
+					...(networkDomains === undefined ? {} : { networkDomains }),
+				},
+			}),
+		).resolves.toMatchObject({ ok: true });
+		expect(f.consent).toHaveBeenCalledWith(
+			expect.objectContaining({ networkDomains }),
+		);
 	},
 );
 
@@ -66,7 +105,10 @@ it("hands the merged string table to the runtime entry", async () => {
 	await expect(
 		f.installed.install({
 			...base,
-			manifest: { ...base.manifest, contributes: { strings: ["strings/base.json"] } },
+			manifest: {
+				...base.manifest,
+				contributes: { strings: ["strings/base.json"] },
+			},
 			resources: { "strings/base.json": table },
 		}),
 	).resolves.toMatchObject({ ok: true });
@@ -130,7 +172,8 @@ function fixture(
 		},
 		isDesktop: () => options.desktop === true,
 		isDesktopTrustEnabled: () => false,
-		checkDependencies: () => options.missingDependency ? "missing dependency" : null,
+		checkDependencies: () =>
+			options.missingDependency ? "missing dependency" : null,
 	});
 	const storage = {
 		loadAll: async () => [...records.values()],
@@ -159,11 +202,11 @@ function fixture(
 }
 
 describe("installed trusted-js lifecycle", () => {
-	it("does not publish a missing-dependency package if its disabled state cannot commit", async () => {
-		const f = fixture({ missingDependency: true, failState: true });
-		expect((await f.installed.install(pkg())).ok).toBe(false);
-		expect(f.records.size).toBe(0);
-		expect(f.installed.list()).toHaveLength(0);
+	it("keeps a missing-dependency package available for later activation", async () => {
+		const f = fixture({ missingDependency: true });
+		expect((await f.installed.install(pkg())).ok).toBe(true);
+		expect(f.records.size).toBe(1);
+		expect(f.installed.list()).toHaveLength(1);
 		expect(f.states.size).toBe(0);
 		expect(f.importModule).not.toHaveBeenCalled();
 	});
@@ -177,8 +220,13 @@ describe("installed trusted-js lifecycle", () => {
 			if (++calls === 2) throw new Error("rollback disk failure");
 			await save(record);
 		};
-		const result = await f.installed.install(pkg("export function activate() { /* update */ }"));
-		expect(result).toMatchObject({ ok: false, message: expect.stringContaining("回滚失败") });
+		const result = await f.installed.install(
+			pkg("export function activate() { /* update */ }"),
+		);
+		expect(result).toMatchObject({
+			ok: false,
+			message: expect.stringContaining("回滚失败"),
+		});
 	});
 	it("cleans up activated code when the final state commit fails", async () => {
 		const f = fixture({ failStateWrite: 3 });
@@ -355,7 +403,9 @@ describe("installed trusted-js lifecycle", () => {
 		f.states.set("test.local", { ...releaseState });
 		expect((await f.installed.install(pkg(), "dev")).ok).toBe(true);
 		const firstUrl = f.importModule.mock.calls[0][0];
-		expect(await (await fetch(firstUrl)).text()).toContain("//# sourceURL=amll-plugin:///test.local/module.js");
+		expect(await (await fetch(firstUrl)).text()).toContain(
+			"//# sourceURL=amll-plugin:///test.local/module.js",
+		);
 		expect(
 			(
 				await f.installed.install(

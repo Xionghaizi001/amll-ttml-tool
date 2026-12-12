@@ -8,10 +8,6 @@
 			"tryRestart": "Prøv at genindlæse appen",
 			"details": "Omtrentlig fejlinformation:"
 		},
-		"update": {
-			"updateAvailable": "Opdatering tilgængelig: {version}",
-			"installError": "Fejl ved installation af opdatering"
-		},
 		"empty": {
 			"title": "Ingen sangtekstlinjer",
 			"description": "Tilføj nye sangtekstlinjer i toppanelet eller åbn/importér eksisterende sangtekster fra menuen"
@@ -125,14 +121,6 @@
 				"interval": "Lagringsinterval (minutter)",
 				"limit": "Antal snapshots at beholde"
 			}
-		},
-		"about": {
-			"update": "Opdatering",
-			"newVersion": "Ny version",
-			"updateNow": "Opdater nu",
-			"downloading": "Downloader opdatering...",
-			"ready": "Opdateringen er klar. Genstart applikationen for at den træder i kraft.",
-			"restart": "Genstart"
 		},
 		"group": {
 			"display": "Visning",
@@ -379,9 +367,7 @@
 	},
 	"aboutModal": {
 		"appName": "Apple Music-lignende Sangtekst TTML Værktøj",
-		"description": "Et ord-for-ord TTML redigerings- og tidslinjeværktøj til Apple Music-lignende sangtekster",
-		"buildDate": "Byggedato: {date}",
-		"gitCommit": "Git Commit: {commit}"
+		"description": "Et ord-for-ord TTML redigerings- og tidslinjeværktøj til Apple Music-lignende sangtekster"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Kan ikke vælge denne sluttid",

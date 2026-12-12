@@ -8,10 +8,6 @@
 			"tryRestart": "Skúste aplikáciu znovu načítať",
 			"details": "Približné informácie o chybe:"
 		},
-		"update": {
-			"updateAvailable": "Dostupná aktualizácia: {version}",
-			"installError": "Chyba pri inštalácii aktualizácie"
-		},
 		"empty": {
 			"title": "Žiadne riadky textov",
 			"description": "Pridajte nové riadky textov v hornom paneli alebo otvorte/importujte existujúce texty z ponuky"
@@ -125,14 +121,6 @@
 				"interval": "Interval ukladania (minúty)",
 				"limit": "Počet snímok na uchovanie"
 			}
-		},
-		"about": {
-			"update": "Aktualizácia",
-			"newVersion": "Nová verzia",
-			"updateNow": "Aktualizovať teraz",
-			"downloading": "Sťahovanie aktualizácie...",
-			"ready": "Aktualizácia je pripravená. Reštartujte aplikáciu, aby sa prejavila.",
-			"restart": "Reštartovať"
 		},
 		"group": {
 			"display": "Zobrazenie",
@@ -379,9 +367,7 @@
 	},
 	"aboutModal": {
 		"appName": "Nástroj TTML pre texty v štýle Apple Music",
-		"description": "Nástroj pre úpravu a časovanie TTML po slovách pre texty v štýle Apple Music",
-		"buildDate": "Dátum zostavenia: {date}",
-		"gitCommit": "Git commit: {commit}"
+		"description": "Nástroj pre úpravu a časovanie TTML po slovách pre texty v štýle Apple Music"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Nemožno vybrať tento čas konca",

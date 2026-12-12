@@ -8,10 +8,6 @@
 			"tryRestart": "Intenta recargar la aplicación",
 			"details": "Información aproximada del error:"
 		},
-		"update": {
-			"updateAvailable": "Actualización disponible: {version}",
-			"installError": "Error al instalar la actualización"
-		},
 		"empty": {
 			"title": "No hay líneas de letras",
 			"description": "Añade nuevas líneas de letras en el panel superior o abre/importa letras existentes desde el menú"
@@ -125,14 +121,6 @@
 				"interval": "Intervalo de guardado (minutos)",
 				"limit": "Instantáneas a conservar"
 			}
-		},
-		"about": {
-			"update": "Actualizar",
-			"newVersion": "Nueva versión",
-			"updateNow": "Actualizar ahora",
-			"downloading": "Descargando actualización...",
-			"ready": "La actualización está lista. Reinicia la aplicación para que surta efecto.",
-			"restart": "Reiniciar"
 		},
 		"group": {
 			"display": "Visualización",
@@ -379,9 +367,7 @@
 	},
 	"aboutModal": {
 		"appName": "Herramienta TTML de Letras estilo Apple Music",
-		"description": "Una herramienta de edición y línea de tiempo TTML palabra por palabra para letras estilo Apple Music",
-		"buildDate": "Fecha de compilación: {date}",
-		"gitCommit": "Commit de Git: {commit}"
+		"description": "Una herramienta de edición y línea de tiempo TTML palabra por palabra para letras estilo Apple Music"
 	},
 	"spectrogram": {
 		"invalidEndTime": "No se puede seleccionar este tiempo de fin",

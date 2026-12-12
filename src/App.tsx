@@ -26,12 +26,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform, version } from "@tauri-apps/plugin-os";
 import { AnimatePresence } from "framer-motion";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ErrorBoundary } from "react-error-boundary";
 import { useTranslation } from "react-i18next";
 import { ToastContainer } from "react-toastify";
-import { toast } from "./plugins/adapters/notifications";
 import semverGt from "semver/functions/gt";
 import styles from "./App.module.css";
 import DarkThemeDetector from "./components/DarkThemeDetector";
@@ -56,7 +55,6 @@ import { ThemeHost } from "./plugins/ui/ThemeHost.tsx";
 import { factoryPluginsLoaded } from "./plugins/trusted/trusted-js-host.ts";
 import { TrustedJsHost } from "./plugins/ui/TrustedJsHost.tsx";
 import { useActiveMode } from "./plugins/ui/mode-host.ts";
-import { settingsDialogAtom, settingsTabAtom } from "./states/dialogs.ts";
 import {
 	isDarkThemeAtom,
 	isGlobalFileDraggingAtom,
@@ -64,7 +62,6 @@ import {
 	ToolMode,
 	toolModeAtom,
 } from "./states/main.ts";
-import { useAppUpdate } from "./utils/useAppUpdate.ts";
 
 const Dialogs = lazy(() => import("./components/Dialogs"));
 
@@ -134,11 +131,6 @@ function EditorApp() {
 	const showTouchSyncPanel = useAtomValue(showTouchSyncPanelAtom);
 	const [hasBackground, setHasBackground] = useState(false);
 	const effectiveTheme = isDarkTheme ? "dark" : "light";
-	const { checkUpdate, status, update } = useAppUpdate();
-	const hasNotifiedRef = useRef(false);
-	const setSettingsOpen = useSetAtom(settingsDialogAtom);
-	const setSettingsTab = useSetAtom(settingsTabAtom);
-	const { t } = useTranslation();
 	const store = useStore();
 
 	// Mode fail-safe: when the active mode's contribution disappears (its
@@ -147,12 +139,6 @@ function EditorApp() {
 	useEffect(() => {
 		if (toolMode !== activeModeId) setToolMode(activeModeId);
 	}, [toolMode, activeModeId, setToolMode]);
-
-	useEffect(() => {
-		if (import.meta.env.TAURI_ENV_PLATFORM) {
-			checkUpdate(true);
-		}
-	}, [checkUpdate]);
 
 	useEffect(() => {
 		if (
@@ -164,31 +150,6 @@ function EditorApp() {
 			void getCurrentWindow().clearEffects();
 		}
 	}, []);
-
-	useEffect(() => {
-		if (status === "available" && update && !hasNotifiedRef.current) {
-			hasNotifiedRef.current = true;
-
-			toast.info(
-				() => (
-					<div>
-						<div style={{ fontWeight: "bold" }}>
-							{t("app.update.updateAvailable", "发现新版本: {version}", {
-								version: update.version,
-							})}
-						</div>
-					</div>
-				),
-				{
-					autoClose: 5000,
-					onClick: () => {
-						setSettingsTab("about");
-						setSettingsOpen(true);
-					},
-				},
-			);
-		}
-	}, [status, update, t, setSettingsOpen, setSettingsTab]);
 
 	const setIsGlobalDragging = useSetAtom(isGlobalFileDraggingAtom);
 	const { openFile } = useFileOpener();

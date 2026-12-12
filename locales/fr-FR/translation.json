@@ -8,10 +8,6 @@
 			"tryRestart": "Essayez de recharger l'application",
 			"details": "Informations approximatives sur l'erreur :"
 		},
-		"update": {
-			"updateAvailable": "Mise à jour disponible : {version}",
-			"installError": "Erreur lors de l'installation de la mise à jour"
-		},
 		"empty": {
 			"title": "Aucune ligne de paroles",
 			"description": "Ajoutez de nouvelles lignes de paroles dans le panneau supérieur ou ouvrez/importez des paroles existantes depuis le menu"
@@ -125,14 +121,6 @@
 				"interval": "Intervalle de sauvegarde (minutes)",
 				"limit": "Instantanés à conserver"
 			}
-		},
-		"about": {
-			"update": "Mise à jour",
-			"newVersion": "Nouvelle version",
-			"updateNow": "Mettre à jour maintenant",
-			"downloading": "Téléchargement de la mise à jour...",
-			"ready": "La mise à jour est prête. Redémarrez l'application pour qu'elle prenne effet.",
-			"restart": "Redémarrer"
 		},
 		"group": {
 			"display": "Affichage",
@@ -379,9 +367,7 @@
 	},
 	"aboutModal": {
 		"appName": "Outil TTML de paroles style Apple Music",
-		"description": "Un outil d'édition et de chronométrage TTML mot par mot pour les paroles style Apple Music",
-		"buildDate": "Date de compilation : {date}",
-		"gitCommit": "Commit Git : {commit}"
+		"description": "Un outil d'édition et de chronométrage TTML mot par mot pour les paroles style Apple Music"
 	},
 	"spectrogram": {
 		"invalidEndTime": "Impossible de sélectionner ce temps de fin",

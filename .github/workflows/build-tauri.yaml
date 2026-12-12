@@ -126,11 +126,20 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_BUILD_TIME: ${{ github.run_started_at }}
+          VITE_BUILD_COMMIT: ${{ github.sha }}
+          VITE_BUILD_BRANCH: ${{ github.ref_name }}
 
       - name: 构建 AMLL TTML Tools 安装包
         if: ${{ !inputs.publish-release }}
         shell: bash
         run: pnpm exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}' ${{ matrix.args }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_BUILD_TIME: ${{ github.run_started_at }}
+          VITE_BUILD_COMMIT: ${{ github.sha }}
+          VITE_BUILD_BRANCH: ${{ github.ref_name }}
 
       - name: 上传产物到 Action Artifact
         uses: actions/upload-artifact@v6
