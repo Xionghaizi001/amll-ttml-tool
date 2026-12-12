@@ -5,8 +5,8 @@
 			{
 				"title": "AMLL TTML Tools",
 				"label": "main",
-				"width": 800,
-				"height": 600,
+				"width": 1600,
+				"height": 900,
 				"minWidth": 640,
 				"minHeight": 480,
 				"resizable": true,

@@ -29,6 +29,7 @@ tauri-plugin-shell = "2"
 tauri-plugin-decorum = "1"
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2.3.1"
+tauri-plugin-window-state = "~2.4"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 
