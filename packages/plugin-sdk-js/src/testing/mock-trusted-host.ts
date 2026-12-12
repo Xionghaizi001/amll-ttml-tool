@@ -853,6 +853,14 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 		registerView: (input) => {
 			if (this.disposed) throw new Error("Plugin host is disposed");
 			this.requireOwnNamespace(input.id, "trusted view");
+			if (
+				input.kind === "settings-view" &&
+				input.settingsPlacement === "root" &&
+				this.pluginId !== "builtin.notification-center"
+			)
+				throw new Error(
+					"Only builtin.notification-center can register a root settings view",
+				);
 			const registration = this.viewRegistry.add(input.id, input);
 			return {
 				dispose: () => {

@@ -128,6 +128,40 @@ describe("ExtensionRegistry", () => {
 		expect(registry.contributions.getAll()).toHaveLength(1);
 	});
 
+	it("reserves root settings views for the notification-center plugin", () => {
+		const registry = new ExtensionRegistry<object>(new CommandRegistry());
+		const pluginScope = (pluginId: string) => registry.createScope({
+			kind: "plugin",
+			pluginId,
+			runtime: "trusted-js",
+			trusted: true,
+		});
+		const external = pluginScope("example.external");
+
+		expect(() => external.registerTrustedView({
+			id: "example.external.root-settings",
+			kind: "settings-view",
+			title: "Settings",
+			settingsPlacement: "root",
+			view: {},
+		})).toThrow("Only builtin.notification-center can register a root settings view");
+		expect(() => external.registerTrustedView({
+			id: "example.external.plugin-settings",
+			kind: "settings-view",
+			title: "Settings",
+			view: {},
+		})).not.toThrow();
+
+		const notificationCenter = pluginScope("builtin.notification-center");
+		expect(() => notificationCenter.registerTrustedView({
+			id: "builtin.notification-center.settings",
+			kind: "settings-view",
+			title: "Notifications",
+			settingsPlacement: "root",
+			view: {},
+		})).not.toThrow();
+	});
+
 	it("maintains host registries for toolbar, sidebar, settings and dialogs", () => {
 		const registry = new ExtensionRegistry<object>(new CommandRegistry());
 		const builtin = registry.createScope({

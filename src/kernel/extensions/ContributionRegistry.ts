@@ -616,6 +616,15 @@ export class ExtensionRegistry<TView = unknown> {
 			},
 			registerTrustedView: (input) => {
 				requireOwnNamespace(input.id, "trusted view");
+				if (
+					owner.kind === "plugin" &&
+					input.kind === "settings-view" &&
+					input.settingsPlacement === "root" &&
+					owner.pluginId !== "builtin.notification-center"
+				)
+					throw new Error(
+						"Only builtin.notification-center can register a root settings view",
+					);
 				return disposables.add(
 					this.contributions.register({ ...input, owner }),
 				);

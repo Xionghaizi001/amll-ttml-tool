@@ -278,7 +278,7 @@ SDK 中的 `host.notificationCenter.getSources()`、`onSourcesChanged()` 和 `re
 
 ### `host.views.registerView(input)`
 
-注册返回 `DisposableV0`。面板类型包括 `sidebar`、`settings-view`、`dialog-view` 和 `titlebar-group`。设置视图默认显示在插件管理侧栏，声明 `settingsPlacement: "root"` 可将它移至一级设置。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。对话框的 `size` 可为 `small`、`medium`、`large` 或 `full`。
+注册返回 `DisposableV0`。面板类型包括 `sidebar`、`settings-view`、`dialog-view` 和 `titlebar-group`。设置视图默认显示在插件管理侧栏。一级设置位置 `settingsPlacement: "root"` 仅保留给内置通知中心插件 `builtin.notification-center`，其他插件注册时会被 SDK 拒绝。`host.ui.openSettings(viewId)` 打开自己的已注册设置页。对话框的 `size` 可为 `small`、`medium`、`large` 或 `full`。
 
 标题栏 React 视图使用通用 SDK 槽位接口（任何已获准运行的 trusted-js 插件均可使用）：
 
