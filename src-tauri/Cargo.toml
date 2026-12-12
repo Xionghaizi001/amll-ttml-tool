@@ -28,13 +28,13 @@ tauri-plugin-os = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-decorum = "1"
 tauri-plugin-dialog = "2"
-tauri-plugin-process = "2.3.1"
+tauri-plugin-process = "=2.4.0"
 tauri-plugin-window-state = "~2.4"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-updater = "2.9.0"
+tauri-plugin-updater = "=2.14.1"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
