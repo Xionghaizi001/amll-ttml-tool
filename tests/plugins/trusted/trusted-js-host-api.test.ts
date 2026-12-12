@@ -75,7 +75,7 @@ describe("createTrustedJsHost (real host over the SDK surface)", () => {
 		expect(closeSecond).toHaveBeenCalledOnce();
 	});
 
-	it("registers namespaced SDK titlebar slots and root settings, then removes them with the scope", () => {
+	it("registers namespaced SDK titlebar slots and rejects root settings for plugins", () => {
 		const { host, scope, extensions } = createRealTrustedHost({
 			pluginId: "p",
 		});
@@ -86,19 +86,20 @@ describe("createTrustedJsHost (real host over the SDK surface)", () => {
 			slot: "before-title",
 			order: 12,
 		});
-		host.views.registerView({
-			id: "p.settings",
-			kind: "settings-view",
-			title: "Settings",
-			view: View,
-			settingsPlacement: "root",
-		});
+		expect(() =>
+			host.views.registerView({
+				id: "p.settings",
+				kind: "settings-view",
+				title: "Settings",
+				view: View,
+				settingsPlacement: "root",
+			}),
+		).toThrow(
+			"Only builtin.notification-center can register a root settings view",
+		);
 		expect(
 			extensions.contributions.getTrustedViews("titlebar-group")[0],
 		).toMatchObject({ titleBarSlot: "before-title", order: 12 });
-		expect(
-			extensions.contributions.getTrustedViews("settings-view")[0],
-		).toMatchObject({ settingsPlacement: "root" });
 		expect(() =>
 			host.titleBarActions.registerView({
 				id: "foreign.titlebar",
