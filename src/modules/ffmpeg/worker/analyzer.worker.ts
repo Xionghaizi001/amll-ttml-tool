@@ -6,7 +6,12 @@ import initBpmWasm, {
 	type InitOutput,
 	initThreadPool,
 } from "./wasm/bpm-analyzer/bpm_analyzer_wasm";
+// WebView2 fails to load nested workers from tauri.localhost in packaged builds.
+import BpmRayonWorker from "./rayon.worker.ts?worker&inline";
+import { setRayonWorkerConstructor as setBpmRayonWorker } from "./wasm/bpm-analyzer/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js";
 import createModule from "./wasm/ffmpeg/ffmpeg_wasm.js";
+
+setBpmRayonWorker(BpmRayonWorker);
 
 let bpmWasmInstance: InitOutput | null = null;
 let bpmWasmInitPromise: Promise<InitOutput> | null = null;
@@ -37,10 +42,30 @@ let totalDuration = 0;
 let isAnalyzing = false;
 
 let opfsAccessHandle: FileSystemSyncAccessHandle | null = null;
+let pcmFileWriteOffset = 0;
 
 const WRITE_BUFFER_CAPACITY = 1024 * 1024;
 const pcmWriteBuffer = new Float32Array(WRITE_BUFFER_CAPACITY);
 let pcmWriteOffset = 0;
+
+function flushPcmWriteBuffer() {
+	if (!opfsAccessHandle || pcmWriteOffset === 0) return;
+	const data = new Uint8Array(
+		pcmWriteBuffer.buffer,
+		pcmWriteBuffer.byteOffset,
+		pcmWriteOffset * Float32Array.BYTES_PER_ELEMENT,
+	);
+	let written = 0;
+	while (written < data.byteLength) {
+		const bytesWritten = opfsAccessHandle.write(data.subarray(written), {
+			at: pcmFileWriteOffset + written,
+		});
+		if (bytesWritten === 0) throw new Error("Failed to write PCM cache");
+		written += bytesWritten;
+	}
+	pcmFileWriteOffset += written;
+	pcmWriteOffset = 0;
+}
 
 const TARGET_SAMPLE_RATE = 44100;
 
@@ -156,7 +181,6 @@ async function analyzeLoop() {
 
 	for (let i = 0; i < BATCH_FRAMES; i++) {
 		let status = -1;
-
 		try {
 			status = ffmpegModule._wasm_decoder_decode_frame(decoderPtr);
 		} catch (wasmErr) {
@@ -176,9 +200,7 @@ async function analyzeLoop() {
 				);
 
 				if (pcmWriteOffset + frameSamples > WRITE_BUFFER_CAPACITY) {
-					const flushData = pcmWriteBuffer.subarray(0, pcmWriteOffset);
-					opfsAccessHandle.write(flushData);
-					pcmWriteOffset = 0;
+					flushPcmWriteBuffer();
 				}
 
 				pcmWriteBuffer.set(pcmView, pcmWriteOffset);
@@ -222,17 +244,16 @@ async function analyzeLoop() {
 
 		if (opfsAccessHandle) {
 			if (pcmWriteOffset > 0) {
-				const finalData = pcmWriteBuffer.subarray(0, pcmWriteOffset);
-				opfsAccessHandle.write(finalData);
-				pcmWriteOffset = 0;
+				flushPcmWriteBuffer();
 			}
 
 			opfsAccessHandle.flush();
+			let analyzer: BpmAnalyzer | null = null;
 
 			if (totalSamples > 0) {
 				try {
 					const wasmInstance = await getBpmWasm();
-					const analyzer = new BpmAnalyzer(totalSamples, {
+					analyzer = new BpmAnalyzer(totalSamples, {
 						sampleRate: TARGET_SAMPLE_RATE,
 					});
 
@@ -246,12 +267,6 @@ async function analyzeLoop() {
 					const samplesRead = Math.floor(bytesRead / 4);
 
 					analyzer.set_length(samplesRead);
-
-					const startTime = performance.now();
-					bpmResult = analyzer.analyze();
-					calculationTime = performance.now() - startTime;
-
-					analyzer.free();
 				} catch (bpmErr) {
 					console.error("BPM calculation failed:", bpmErr);
 					bpmErrorMsg = getErrorMessage(bpmErr);
@@ -260,6 +275,25 @@ async function analyzeLoop() {
 
 			opfsAccessHandle.close();
 			opfsAccessHandle = null;
+
+			// Release the OPFS lock and notify the UI before the potentially expensive
+			// BPM calculation, so the spectrogram worker can read the completed PCM.
+			self.postMessage({
+				type: "PCM_READY",
+			});
+
+			if (analyzer) {
+				try {
+					const startTime = performance.now();
+					bpmResult = analyzer.analyze();
+					calculationTime = performance.now() - startTime;
+				} catch (bpmErr) {
+					console.error("BPM calculation failed:", bpmErr);
+					bpmErrorMsg = getErrorMessage(bpmErr);
+				} finally {
+					analyzer.free();
+				}
+			}
 		}
 
 		if (bpmResult) {
@@ -329,6 +363,7 @@ self.onmessage = async (e: MessageEvent) => {
 				opfsAccessHandle = await fileHandle.createSyncAccessHandle();
 				opfsAccessHandle.truncate(0);
 				pcmWriteOffset = 0;
+				pcmFileWriteOffset = 0;
 
 				ffmpegModule = await initWasm(ffmpegWasmUrl);
 				decoderPtr = ffmpegModule._wasm_decoder_create(

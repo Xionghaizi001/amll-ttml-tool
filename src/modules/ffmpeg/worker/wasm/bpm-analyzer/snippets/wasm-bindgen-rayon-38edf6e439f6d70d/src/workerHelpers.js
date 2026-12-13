@@ -18,17 +18,43 @@
 // If we didn't take that into the account, we could send much simpler signals
 // like just `0` or whatever, but the code would be less resilient.
 
-function waitForMsgType(target, type) {
-  return new Promise(resolve => {
-    target.addEventListener('message', function onMsg({ data }) {
+import * as pkg from '../../../bpm_analyzer_wasm.js';
+
+let rayonWorkerConstructor;
+
+export function setRayonWorkerConstructor(constructor) {
+  rayonWorkerConstructor = constructor;
+}
+
+function waitForMsgType(target, type, workerUrl) {
+  return new Promise((resolve, reject) => {
+    const onMsg = ({ data }) => {
       if (data?.type !== type) return;
-      target.removeEventListener('message', onMsg);
+      cleanup();
       resolve(data);
-    });
+    };
+    const onError = event => {
+      cleanup();
+      reject(new Error(event.error?.stack || event.error?.message ||
+        `${event.message || `Rayon worker failed to load: ${event.type || 'error'}`}` +
+        ` [url=${workerUrl}; filename=${event.filename || 'unknown'}:${event.lineno ?? 'unknown'}:${event.colno ?? 'unknown'}]`));
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out waiting for Rayon worker message: ${type}`));
+    }, 15000);
+    const cleanup = () => {
+      target.removeEventListener('message', onMsg);
+      target.removeEventListener('error', onError);
+      clearTimeout(timeout);
+    };
+    target.addEventListener('message', onMsg);
+    target.addEventListener('error', onError, { once: true });
   });
 }
 
-waitForMsgType(self, 'wasm_bindgen_worker_init').then(async ({ init, receiver }) => {
+export function initializeRayonWorker() {
+  waitForMsgType(self, 'wasm_bindgen_worker_init').then(async ({ init, receiver }) => {
   // # Note 1
   // Our JS should have been generated in
   // `[out-dir]/snippets/wasm-bindgen-rayon-[hash]/workerHelpers.js`,
@@ -51,11 +77,11 @@ waitForMsgType(self, 'wasm_bindgen_worker_init').then(async ({ init, receiver })
   // OTOH, even though it can't be inlined, it should be still reasonably
   // cheap since the requested file is already in cache (it was loaded by
   // the main thread).
-  const pkg = await import('../../..');
   await pkg.default(init);
   postMessage({ type: 'wasm_bindgen_worker_ready' });
   pkg.wbg_rayon_start_worker(receiver);
-});
+  });
+}
 
 // Note: this is never used, but necessary to prevent a bug in Firefox
 // (https://bugzilla.mozilla.org/show_bug.cgi?id=1702191) where it collects
@@ -95,11 +121,12 @@ export async function startWorkers(module, memory, builder) {
       //
       // The only way to work around that is to have side effect code
       // in an entry point such as Worker file itself.
-      const worker = new Worker(new URL('./workerHelpers.js', import.meta.url), {
-        type: 'module'
-      });
+      if (!rayonWorkerConstructor) {
+        throw new Error('Rayon worker constructor was not configured');
+      }
+      const worker = new rayonWorkerConstructor();
       worker.postMessage(workerInit);
-      await waitForMsgType(worker, 'wasm_bindgen_worker_ready');
+      await waitForMsgType(worker, 'wasm_bindgen_worker_ready', 'bundled Rayon worker');
       return worker;
     })
   );

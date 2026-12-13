@@ -1,7 +1,7 @@
 {
 	"name": "amll-ttml-tool",
 	"private": true,
-	"version": "0.1.0",
+	"version": "0.1.800",
 	"type": "module",
 	"scripts": {
 		"dev": "node scripts/build-plugin-catalog.ts && vite",

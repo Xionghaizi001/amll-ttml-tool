@@ -3,8 +3,13 @@ import init, {
 	initThreadPool,
 	SpectrogramConfig,
 } from "$/modules/spectrogram/vendor";
+// WebView2 fails to load nested workers from tauri.localhost in packaged builds.
+import SpectrogramRayonWorker from "./rayon.worker.ts?worker&inline";
+import { setRayonWorkerConstructor } from "$/modules/spectrogram/vendor/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js";
 import type { SpectrogramWorkerScope } from "$/modules/spectrogram/workers/types";
 import { spectrogramLogger } from "../logger";
+
+setRayonWorkerConstructor(SpectrogramRayonWorker);
 
 const ctx: SpectrogramWorkerScope = self as SpectrogramWorkerScope;
 
@@ -14,6 +19,7 @@ let wasmInitialized: Promise<void> | null = null;
 let currentPalette: Uint8Array | null = null;
 let opfsAccessHandle: FileSystemSyncAccessHandle | null = null;
 let reusableBuffer = new Float32Array(441000);
+let initGeneration = 0;
 
 const opfsChannel = new BroadcastChannel("opfs-lock-channel");
 
@@ -25,6 +31,34 @@ async function initializeWasm() {
 		})();
 	}
 	await wasmInitialized;
+}
+
+const waitForRetry = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
+
+async function openAudioCache(generation: number) {
+	const rootDir = await navigator.storage.getDirectory();
+	const fileHandle = await rootDir.getFileHandle("audio_cache.pcm");
+
+	while (generation === initGeneration) {
+		try {
+			if (opfsAccessHandle) {
+				opfsAccessHandle.close();
+				opfsAccessHandle = null;
+			}
+			opfsAccessHandle = await fileHandle.createSyncAccessHandle();
+			return true;
+		} catch (error) {
+			if ((error as DOMException).name !== "NoModificationAllowedError") {
+				throw error;
+			}
+			// The analyzer may still be flushing the previous PCM file. Its handle
+			// is released shortly after PCM_READY; retry instead of permanently
+			// disabling the worker on this transient lock.
+			await waitForRetry();
+		}
+	}
+
+	return false;
 }
 
 ctx.onmessage = async (event) => {
@@ -44,19 +78,15 @@ ctx.onmessage = async (event) => {
 	};
 
 	switch (msg.type) {
-		case "INIT":
+		case "INIT": {
+			const generation = ++initGeneration;
 			audioSampleRate = msg.sampleRate;
 			audioDuration = msg.duration;
 			currentPalette = null;
 
 			try {
-				const rootDir = await navigator.storage.getDirectory();
-				const fileHandle = await rootDir.getFileHandle("audio_cache.pcm");
-
-				if (opfsAccessHandle) {
-					opfsAccessHandle.close();
-				}
-				opfsAccessHandle = await fileHandle.createSyncAccessHandle();
+				const opened = await openAudioCache(generation);
+				if (!opened) return;
 
 				ctx.postMessage({ type: "INIT_COMPLETE" });
 			} catch (e) {
@@ -68,8 +98,10 @@ ctx.onmessage = async (event) => {
 				});
 			}
 			break;
+		}
 
 		case "RELEASE":
+			initGeneration++;
 			if (opfsAccessHandle) {
 				opfsAccessHandle.close();
 				opfsAccessHandle = null;

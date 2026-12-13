@@ -102,8 +102,9 @@ export const useWaveformAnalyzer = (
 
 		analyzerWorkerRef.current = runtime.createAnalyzerWorker();
 		analyzerWorkerRef.current.onmessage = (e) => {
-			if (e.data.type === "ANALYZE_DONE") {
+			if (e.data.type === "PCM_READY") {
 				setPcmDataReady(true);
+			} else if (e.data.type === "ANALYZE_DONE") {
 				if (e.data.payload?.bpmResult) {
 					setBpmState({
 						status: "completed",

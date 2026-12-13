@@ -1,6 +1,6 @@
 [package]
 name = "amll-ttml-tool"
-version = "0.1.0"
+version = "0.1.800"
 description = "A brand-new syllable lyric editor for Apple Music-like lyrics"
 license = "GPL-3.0"
 repository = "https://github.com/amll-dev/amll-ttml-tool"

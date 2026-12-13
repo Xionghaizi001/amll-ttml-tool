@@ -63,6 +63,19 @@ async fn http_request(request: HttpRequestData) -> Result<HttpResponseData, Stri
 #[allow(clippy::missing_panics_doc)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        // Older desktop builds cached a web entry point that never calls window.show().
+        // Run before the cached page, which cannot load a fix from the new frontend.
+        .append_invoke_initialization_script(
+            r#"
+            if (location.hostname === 'tauri.localhost' &&
+                navigator.serviceWorker?.controller?.scriptURL === location.origin + '/sw.js') {
+                navigator.serviceWorker.getRegistration()
+                    .then(registration => registration?.unregister())
+                    .then(removed => { if (removed) location.reload(); })
+                    .catch(console.error);
+            }
+            "#,
+        )
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_decorum::init())

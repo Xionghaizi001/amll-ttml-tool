@@ -35,6 +35,14 @@ class SpectrogramWorkerClient {
 		this.onInitCompleteCallback = onInitComplete;
 		this.worker = runtime.createSpectrogramWorker();
 		this.worker.onmessage = this.handleMessage.bind(this);
+		this.worker.onerror = (event) => {
+			const error = new Error(event.message || "Spectrogram worker failed");
+			spectrogramLogger.error("频谱图 Worker 运行失败", error);
+			for (const request of this.pendingRequests.values()) {
+				request.reject(error);
+			}
+			this.pendingRequests.clear();
+		};
 	}
 
 	private handleMessage(event: MessageEvent<WorkerResponse>) {
@@ -55,6 +63,10 @@ class SpectrogramWorkerClient {
 				spectrogramLogger.warn(`Worker Error req ${msg.reqId}:`, msg.message);
 				request.reject(new Error(msg.message));
 				this.pendingRequests.delete(msg.reqId);
+			} else {
+				// INIT uses reqId -1; do not silently discard failures that prevent
+				// the worker from ever becoming ready and leave the canvas blank.
+				spectrogramLogger.error("频谱图 Worker 初始化失败:", msg.message);
 			}
 		}
 	}
