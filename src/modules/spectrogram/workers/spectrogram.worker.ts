@@ -3,8 +3,7 @@ import init, {
 	initThreadPool,
 	SpectrogramConfig,
 } from "$/modules/spectrogram/vendor";
-// WebView2 fails to load nested workers from tauri.localhost in packaged builds.
-import SpectrogramRayonWorker from "./rayon.worker.ts?worker&inline";
+import SpectrogramRayonWorker from "$/platform/audio/SpectrogramRayonWorker";
 import { setRayonWorkerConstructor } from "$/modules/spectrogram/vendor/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js";
 import type { SpectrogramWorkerScope } from "$/modules/spectrogram/workers/types";
 import { spectrogramLogger } from "../logger";

@@ -6,8 +6,7 @@ import initBpmWasm, {
 	type InitOutput,
 	initThreadPool,
 } from "./wasm/bpm-analyzer/bpm_analyzer_wasm";
-// WebView2 fails to load nested workers from tauri.localhost in packaged builds.
-import BpmRayonWorker from "./rayon.worker.ts?worker&inline";
+import BpmRayonWorker from "$/platform/audio/BpmRayonWorker";
 import { setRayonWorkerConstructor as setBpmRayonWorker } from "./wasm/bpm-analyzer/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js";
 import createModule from "./wasm/ffmpeg/ffmpeg_wasm.js";
 
