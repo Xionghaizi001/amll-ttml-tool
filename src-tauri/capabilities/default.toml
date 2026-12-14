@@ -35,6 +35,9 @@ identifier = "decorum:allow-show-snap-overlay"
 identifier = "shell:allow-open"
 
 [[permissions]]
+identifier = "dialog:allow-message"
+
+[[permissions]]
 identifier = "process:default"
 
 [[permissions]]
