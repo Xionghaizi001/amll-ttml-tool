@@ -2,8 +2,10 @@
 	display: grid;
 	grid-template-columns: 220px minmax(0, 1fr);
 	gap: 0;
-	width: min(920px, calc(100vw - 48px));
-	height: min(680px, calc(100vh - 48px));
+	--viewport-width: calc(100vw / var(--ui-zoom, 1));
+	--viewport-height: calc(100vh / var(--ui-zoom, 1));
+	width: min(920px, var(--viewport-width) - 48px);
+	height: min(680px, var(--viewport-height) - 48px);
 	max-width: none;
 	max-height: none;
 	padding: 0;
@@ -15,8 +17,8 @@
 
 /* Plugin manager: the same dialog grows/shrinks via the transition above. */
 .dialogContent[data-manager] {
-	width: min(1366px, calc(100vw - 48px));
-	height: min(768px, calc(100vh - 48px));
+	width: min(1366px, var(--viewport-width) - 48px);
+	height: min(768px, var(--viewport-height) - 48px);
 }
 
 /* Fade wrapper spans the dialog grid and passes its layout through. */
@@ -268,8 +270,8 @@
 	.dialogContent,
 	.dialogContent[data-manager] {
 		grid-template-columns: 1fr;
-		width: min(100vw - 24px, 560px);
-		height: min(100vh - 24px, 720px);
+		width: min(var(--viewport-width) - 24px, 560px);
+		height: min(var(--viewport-height) - 24px, 720px);
 	}
 
 	.sidebar {

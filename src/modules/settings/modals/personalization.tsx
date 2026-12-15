@@ -1,9 +1,9 @@
-import { DarkTheme24Regular } from "@fluentui/react-icons";
-import { Flex, SegmentedControl } from "@radix-ui/themes";
+import { DarkTheme24Regular, ZoomIn24Regular } from "@fluentui/react-icons";
+import { Flex, SegmentedControl, Select } from "@radix-ui/themes";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAtom } from "jotai";
 import { useTranslation } from "react-i18next";
-import { DarkMode, darkModeAtom } from "$/states/main";
+import { DarkMode, darkModeAtom, uiZoomAtom, uiZoomLevels } from "$/states/main";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
 import {
 	SettingsSpectrogramCustomPalettePage,
@@ -29,7 +29,9 @@ export const SettingsPersonalizationTab = ({
 	onSubpageChange: (subpage: "customPalette" | null) => void;
 }) => {
 	const [darkMode, setDarkMode] = useAtom(darkModeAtom);
+	const [zoom, setZoom] = useAtom(uiZoomAtom);
 	const { t } = useTranslation();
+	const zoomTitle = t("settings.personalization.zoom", "缩放");
 	const spectrogramTitle = t("settingsDialog.tab.spectrogram", "频谱图");
 
 	const subpageContent =
@@ -82,6 +84,25 @@ export const SettingsPersonalizationTab = ({
 											{t("settings.personalization.themeAuto", "自动")}
 										</SegmentedControl.Item>
 									</SegmentedControl.Root>
+								}
+							/>
+							<SettingsRow
+								icon={<ZoomIn24Regular />}
+								title={zoomTitle}
+								action={
+									<Select.Root
+										value={String(zoom)}
+										onValueChange={(value) => setZoom(Number(value))}
+									>
+										<Select.Trigger aria-label={zoomTitle} />
+										<Select.Content>
+											{uiZoomLevels.map((level) => (
+												<Select.Item key={level} value={String(level)}>
+													{level}%
+												</Select.Item>
+											))}
+										</Select.Content>
+									</Select.Root>
 								}
 							/>
 						</SettingsGroup>

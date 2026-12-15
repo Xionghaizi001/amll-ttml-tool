@@ -185,7 +185,8 @@
 			"themeDesc": "Choose from using light, dark, or follow system settings.",
 			"themeLight": "Light",
 			"themeDark": "Dark",
-			"themeAuto": "Auto"
+			"themeAuto": "Auto",
+			"zoom": "Zoom"
 		}
 	},
 	"topBar": {

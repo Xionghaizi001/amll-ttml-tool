@@ -37,6 +37,17 @@ export enum ToolMode {
  */
 export const toolModeAtom = atom<string>(ToolMode.Edit);
 export const darkModeAtom = atomWithStorage("darkMode", DarkMode.Auto);
+export const uiZoomLevels = [75, 80, 90, 100, 110, 125, 150];
+const storedZoomAtom = atomWithStorage("uiZoom", 100, undefined, {
+	getOnInit: true,
+});
+export const uiZoomAtom = atom(
+	(get) => {
+		const zoom = get(storedZoomAtom);
+		return uiZoomLevels.includes(zoom) ? zoom : 100;
+	},
+	(_get, set, zoom: number) => set(storedZoomAtom, zoom),
+);
 export const isDarkThemeAtom = atom((get) => {
 	if (get(darkModeAtom) === DarkMode.Auto) return get(autoDarkModeAtom);
 	return get(darkModeAtom) === DarkMode.Dark;

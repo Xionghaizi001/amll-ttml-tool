@@ -22,11 +22,12 @@ import SuspensePlaceHolder from "$/components/SuspensePlaceHolder";
 import { TouchSyncPanel } from "$/modules/lyric-editor/components/TouchSyncPanel/index.tsx";
 import { createLogger } from "$/utils/logger.ts";
 import "@radix-ui/themes/styles.css";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform, version } from "@tauri-apps/plugin-os";
 import { AnimatePresence } from "framer-motion";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ErrorBoundary } from "react-error-boundary";
 import { useTranslation } from "react-i18next";
@@ -61,6 +62,7 @@ import {
 	lyricLinesAtom,
 	ToolMode,
 	toolModeAtom,
+	uiZoomAtom,
 } from "./states/main.ts";
 
 const Dialogs = lazy(() => import("./components/Dialogs"));
@@ -126,6 +128,20 @@ const AppErrorPage = ({
 
 function EditorApp() {
 	const isDarkTheme = useAtomValue(isDarkThemeAtom);
+	const zoom = useAtomValue(uiZoomAtom) / 100;
+	useLayoutEffect(() => {
+		if (import.meta.env.TAURI_ENV_PLATFORM) {
+			getCurrentWebview().setZoom(zoom).catch(appLogger.error);
+			return;
+		}
+		const root = document.documentElement;
+		root.style.zoom = String(zoom);
+		root.style.setProperty("--ui-zoom", String(zoom));
+		return () => {
+			root.style.removeProperty("zoom");
+			root.style.removeProperty("--ui-zoom");
+		};
+	}, [zoom]);
 	const [toolMode, setToolMode] = useAtom(toolModeAtom);
 	const { activeModeId, activeMode } = useActiveMode(toolMode);
 	const showTouchSyncPanel = useAtomValue(showTouchSyncPanelAtom);
@@ -254,7 +270,7 @@ function EditorApp() {
 					<GlobalDragOverlay />
 					{toolMode === ToolMode.Sync && <SyncKeyBinding />}
 					<DarkThemeDetector />
-					<Flex direction="column" height="100vh">
+					<Flex direction="column" height="calc(100vh / var(--ui-zoom, 1))">
 						<TitleBar />
 						<RibbonBar />
 						<Flex flexGrow="1" overflow="hidden" direction="row" mt="2">

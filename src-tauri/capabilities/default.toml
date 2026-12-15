@@ -6,6 +6,8 @@ windows = ["main"]
 [[permissions]]
 identifier = "core:default"
 [[permissions]]
+identifier = "core:webview:allow-set-webview-zoom"
+[[permissions]]
 identifier = "os:default"
 [[permissions]]
 identifier = "os:allow-os-type"

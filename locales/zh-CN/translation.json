@@ -185,7 +185,8 @@
 			"themeDesc": "选择界面使用浅色、深色，或跟随系统设置。",
 			"themeLight": "浅色",
 			"themeDark": "深色",
-			"themeAuto": "自动"
+			"themeAuto": "自动",
+			"zoom": "缩放"
 		}
 	},
 	"topBar": {
