@@ -42,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-latest
+          - platform: ubuntu-22.04
             args: ""
             name: linux
             arch: x86_64
@@ -100,7 +100,7 @@ jobs:
           version: "15"
 
       - name: 安装 Tauri 所需系统依赖（仅 Linux）
-        if: matrix.platform == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libappindicator3-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf
