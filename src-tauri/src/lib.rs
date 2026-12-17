@@ -82,6 +82,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(
+            tauri_plugin_log::Builder::default()
+                .level(if cfg!(debug_assertions) {
+                    log::LevelFilter::Info
+                } else {
+                    log::LevelFilter::Warn
+                })
+                .level_for(module_path!(), log::LevelFilter::Info)
+                .build(),
+        )
+        .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
@@ -97,13 +107,7 @@ pub fn run() {
 
     builder
         .setup(|app| {
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
+            log::info!("Starting AMLL TTML Tool {}", app.package_info().version);
             #[cfg(target_os = "macos")]
             {
                 use tao::rwh_06::HasWindowHandle;
@@ -134,5 +138,6 @@ pub fn run() {
             session_files::close_session_file,
         ])
         .run(tauri::generate_context!())
+        .inspect_err(|error| log::error!("Tauri startup failed: {error}"))
         .expect("error while running tauri application");
 }

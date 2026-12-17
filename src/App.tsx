@@ -332,7 +332,7 @@ function App() {
 				await win.clearEffects();
 			}
 
-			await new Promise((r) => requestAnimationFrame(r));
+			// WebKitGTK pauses animation frames while the window is hidden.
 			await win.show();
 		})();
 	}, []);
