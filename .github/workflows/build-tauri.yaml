@@ -5,6 +5,9 @@ on:
       publish-release:
         type: boolean
         default: false
+      release-tag:
+        type: string
+        default: ''
     secrets:
       TAURI_SIGNING_PRIVATE_KEY:
         required: false
@@ -111,16 +114,24 @@ jobs:
       - name: 更新版本号
         run: node scripts/update-version.ts
 
+      - name: 读取发布说明
+        id: changelog
+        if: inputs.publish-release
+        shell: bash
+        run: |
+          delimiter="$(openssl rand -hex 16)"
+          echo "body<<${delimiter}" >> "$GITHUB_OUTPUT"
+          cat changelog.md >> "$GITHUB_OUTPUT"
+          echo "${delimiter}" >> "$GITHUB_OUTPUT"
+
       - name: 构建 AMLL TTML Tools 程序并发布自动构建
         if: inputs.publish-release
         uses: tauri-apps/tauri-action@v0
         with:
-          tagName: ${{ github.ref_name }}-release
+          tagName: ${{ inputs.release-tag }}
           includeUpdaterJson: true
-          releaseName: AMLL TTML Tools ${{ github.ref_name }} branch build
-          releaseBody: |
-            Latest ${{ github.ref_name }} branch development build.
-            最新 ${{ github.ref_name }} 分支构建。
+          releaseName: AMLL TTML Tools ${{ inputs.release-tag }}
+          releaseBody: ${{ steps.changelog.outputs.body }}
           args: ${{ matrix.args }}
         env:
           GITHUB_TOKEN: ${{ github.token }}

@@ -1,31 +1,19 @@
 name: 构建 Tauri 桌面版本
 on:
-  - push
-  - workflow_dispatch
+  push:
+    paths:
+      - changelog.md
 
 permissions:
   contents: write
 
 jobs:
-  clean-pre-release:
-    name: 删除预发布版本的构建产物
-    runs-on: ubuntu-latest
-    steps:
-      - name: 删除预发布版本的构建产物
-        uses: mknejp/delete-release-assets@v1
-        with:
-          token: ${{ github.token }}
-          assets: |
-            *.*
-          tag: ${{ github.ref_name }}-release
-          fail-if-no-assets: false
-          fail-if-no-release: false
   build:
     name: 构建并发布 Tauri 桌面版本
-    needs: clean-pre-release
     uses: ./.github/workflows/build-tauri.yaml
     with:
       publish-release: true
+      release-tag: changelog-${{ github.run_number }}
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
