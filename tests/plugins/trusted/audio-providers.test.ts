@@ -42,6 +42,42 @@ it("applies host preferences across plugins and never overrides disabled provide
 	}
 });
 
+it("resolves quality and declared options independently for each attempt", async () => {
+	const { host, handle } = createRealTrustedHost({ pluginId: "settings" });
+	const prefs = globalStore.get(audioProviderPreferencesAtom);
+	try {
+		globalStore.set(audioProviderPreferencesAtom, {
+			disabled: [], order: [], quality: "无损",
+			providerOptions: { a: { cache: true }, b: { cache: false, tags: true } },
+		});
+		const cache = { id: "cache", label: "Cache", type: "boolean", defaultValue: false } as const;
+		const first = vi.fn<TrustedJsAudioProviderV0["fetch"]>().mockResolvedValue({
+			ok: false, error: { category: "network", message: "offline", retryable: true },
+		});
+		const second = vi.fn(provider("b").fetch);
+		host.audio.registerProvider({ ...provider("a"), options: [cache], fetch: first });
+		host.audio.registerProvider({
+			...provider("b"), fetch: second,
+			supports: { platformIds: [source.platformId], quality: ["无损", "Hi-Res"] },
+			options: [cache, { ...cache, id: "tags" }, { ...cache, id: "extra" }],
+		});
+		await host.audio.fetch({ source, quality: "Hi-Res", options: { tags: false } });
+		expect(first.mock.calls[0][0].options).toEqual({ cache: true });
+		expect(second.mock.calls[0][0].quality).toBe("Hi-Res");
+		expect(second.mock.calls[0][0].options).toEqual({ cache: false, tags: false, extra: false });
+		await host.audio.fetch({ source });
+		expect(second.mock.calls[1][0]).toMatchObject({ quality: "无损", options: { tags: true } });
+		await expect(host.audio.fetch({ source, providerId: "a" })).resolves.toMatchObject({
+			ok: false, error: { category: "unavailable", retryable: false },
+		});
+		expect(first).toHaveBeenCalledOnce();
+		expect(second).toHaveBeenCalledTimes(2);
+	} finally {
+		handle.dispose();
+		globalStore.set(audioProviderPreferencesAtom, prefs);
+	}
+});
+
 it("skips replaced fallback registrations and cancels active work on unload", async () => {
 	const owner = createRealTrustedHost({ pluginId: "owner" });
 	const caller = createRealTrustedHost({ pluginId: "caller" });

@@ -1,4 +1,4 @@
-import type { TrustedJsAudioProviderV0 } from "@amll-ttml-tool/plugin-sdk-js";
+import type { TrustedJsAudioProviderV0, TrustedJsAudioQualityV0 } from "@amll-ttml-tool/plugin-sdk-js";
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { globalStore } from "$/states/store";
@@ -7,6 +7,8 @@ interface AudioProviderPreferences {
 	disabled: string[];
 	order: string[];
 	preferred?: string;
+	quality?: TrustedJsAudioQualityV0;
+	providerOptions?: Record<string, Record<string, boolean | string>>;
 }
 
 export const audioProviderPreferencesAtom = atomWithStorage<AudioProviderPreferences>(

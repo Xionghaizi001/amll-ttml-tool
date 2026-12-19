@@ -1,5 +1,5 @@
 import { globalStore } from "$/states/store";
-import { audioProvidersAtom, registerAudioProvider } from "./audio-providers";
+import { audioProviderPreferencesAtom, audioProvidersAtom, registerAudioProvider } from "./audio-providers";
 import type {
 	Capability,
 	EnablementContext,
@@ -28,7 +28,7 @@ import type {
 	TrustedJsModeV0,
 	TrustedJsProjectInfoV0,
 } from "@amll-ttml-tool/plugin-sdk-js";
-import { TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
+import { resolveAudioProviderOptions, TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
 import type { Disposable } from "$/kernel/commands";
 import type { TTMLLyric } from "$/types/ttml";
 import type { ExtensionScope } from "$/kernel/extensions";
@@ -186,13 +186,19 @@ const fetchAudio = async (
 	request: TrustedJsAudioFetchRequestV0,
 ): Promise<TrustedJsAudioFetchResultV0> => {
 	if (request.signal?.aborted) return cancelledAudioFetch();
-	const candidates = globalStore.get(audioProvidersAtom).filter(({ id, enabled, provider }) =>
+	const prefs = globalStore.get(audioProviderPreferencesAtom);
+	const quality = request.quality ?? prefs?.quality;
+	const matching = globalStore.get(audioProvidersAtom).filter(({ id, enabled, provider }) =>
 		enabled && (request.providerId === undefined || id === request.providerId) &&
-		sourceMatchesProvider(provider, request.source) &&
-		(!request.quality || provider.supports.quality.includes(request.quality)),
+		sourceMatchesProvider(provider, request.source),
+	);
+	if (!matching.length)
+		return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
+	const candidates = matching.filter(({ provider }) =>
+		quality === undefined || provider.supports.quality.includes(quality),
 	);
 	if (!candidates.length)
-		return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
+		return { ok: false, error: { category: "unavailable", message: `No matching audio provider supports quality: ${quality}`, providerId: request.providerId, retryable: false } };
 	let last: TrustedJsAudioFetchResultV0 | undefined;
 	for (const { id, provider, signal: registration } of candidates) {
 		if (request.signal?.aborted) return cancelledAudioFetch();
@@ -202,8 +208,8 @@ const fetchAudio = async (
 		try {
 			const result = await provider.fetch({
 				source: request.source,
-				quality: request.quality,
-				options: request.options ?? Object.fromEntries((provider.options ?? []).map((option) => [option.id, option.defaultValue])),
+				quality,
+				options: resolveAudioProviderOptions(provider, request.options, prefs?.providerOptions?.[id]),
 				signal,
 			});
 			if (signal.aborted) return cancelledAudioFetch();

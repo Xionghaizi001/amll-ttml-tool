@@ -207,12 +207,15 @@ export interface TrustedJsAudioFetchRequestV0 {
 	source: TrustedJsAudioSourceV0;
 	signal?: AbortSignal;
 	providerId?: string;
+	/** Overrides the host quality for this request only. */
 	quality?: TrustedJsAudioQualityV0;
+	/** Partial overrides for declared provider options. */
 	options?: Record<string, boolean | string>;
 }
 
 export interface TrustedJsAudioProviderFetchInputV0 {
 	source: TrustedJsAudioSourceV0;
+	/** Undefined when the provider should choose its own default. */
 	quality?: TrustedJsAudioQualityV0;
 	options: Record<string, boolean | string>;
 	signal: AbortSignal;
@@ -230,6 +233,22 @@ export interface TrustedJsAudioProviderV0 {
 	};
 	options?: TrustedJsAudioProviderOptionV0[];
 	fetch(input: TrustedJsAudioProviderFetchInputV0): Promise<TrustedJsAudioFetchResultV0>;
+}
+
+export function resolveAudioProviderOptions(
+	provider: TrustedJsAudioProviderV0,
+	overrides?: TrustedJsAudioFetchRequestV0["options"],
+	saved?: TrustedJsAudioFetchRequestV0["options"],
+): TrustedJsAudioProviderFetchInputV0["options"] {
+	return Object.fromEntries((provider.options ?? []).map((option) => {
+		for (const value of [overrides?.[option.id], saved?.[option.id]]) {
+			if (value === undefined) continue;
+			if (option.type === "boolean" ? typeof value === "boolean"
+				: option.choices.some((choice) => choice.value === value))
+				return [option.id, value];
+		}
+		return [option.id, option.defaultValue];
+	}));
 }
 
 export interface TrustedJsAudioV0 {
