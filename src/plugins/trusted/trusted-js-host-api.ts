@@ -22,14 +22,13 @@ import type {
 	TrustedJsRomanizationPredictorV0,
 	TrustedJsAudioStateV0,
 	TrustedJsAudioFileV0,
-	TrustedJsAudioProviderV0,
 	TrustedJsAudioFetchRequestV0,
 	TrustedJsAudioFetchResultV0,
 	TrustedJsBpmStateV0,
 	TrustedJsModeV0,
 	TrustedJsProjectInfoV0,
 } from "@amll-ttml-tool/plugin-sdk-js";
-import { resolveAudioProviderOptions, TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
+import { resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
 import type { Disposable } from "$/kernel/commands";
 import type { TTMLLyric } from "$/types/ttml";
 import type { ExtensionScope } from "$/kernel/extensions";
@@ -161,25 +160,6 @@ export interface TrustedJsHostPorts {
 	createEditSeed?(pluginId: string): string;
 }
 
-const sourceMatchesProvider = (
-	provider: TrustedJsAudioProviderV0,
-	source: TrustedJsAudioFetchRequestV0["source"],
-) => {
-	if (source.kind === "platform-track")
-		return typeof source.trackId === "string" && source.trackId.trim() !== "" &&
-			(provider.supports.platformIds?.includes(source.platformId) ?? false);
-	if (source.kind !== "link" || typeof source.url !== "string") return false;
-	try {
-		const url = new URL(source.url);
-		if (url.protocol !== "https:") return false;
-		return provider.supports.links?.some((link) =>
-			link.host === url.host && (!link.pathPrefix || url.pathname.startsWith(link.pathPrefix)),
-		) ?? false;
-	} catch {
-		return false;
-	}
-};
-
 const isValidAudioFile = (file: TrustedJsAudioFileV0) =>
 	typeof file?.name === "string" &&
 	isAudioFileExtension(getFileExtension(file.name)) &&
@@ -195,13 +175,14 @@ const fetchAudio = async (
 	request: TrustedJsAudioFetchRequestV0,
 ): Promise<TrustedJsAudioFetchResultV0> => {
 	if (request.signal?.aborted) return cancelledAudioFetch();
+	const resolved = resolveAudioSource(request.source);
 	const prefs = globalStore.get(audioProviderPreferencesAtom);
 	const quality = request.quality ?? prefs?.quality;
-	const matching = globalStore.get(audioProvidersAtom).filter(({ id, enabled, provider }) =>
+	const matching = resolved && globalStore.get(audioProvidersAtom).filter(({ id, enabled, provider }) =>
 		enabled && (request.providerId === undefined || id === request.providerId) &&
-		sourceMatchesProvider(provider, request.source),
+		resolved.matches(provider),
 	);
-	if (!matching.length)
+	if (!resolved || !matching?.length)
 		return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
 	const candidates = matching.filter(({ provider }) =>
 		quality === undefined || provider.supports.quality.includes(quality),
@@ -216,7 +197,7 @@ const fetchAudio = async (
 		const signal = request.signal ? AbortSignal.any([request.signal, registration]) : registration;
 		try {
 			const result = await provider.fetch({
-				source: request.source,
+				source: { ...resolved.source },
 				quality,
 				options: resolveAudioProviderOptions(provider, request.options, prefs?.providerOptions?.[id]),
 				signal,
@@ -225,7 +206,7 @@ const fetchAudio = async (
 			if (result.ok) {
 				if (!isValidAudioFile(result.file))
 					return { ok: false, error: { category: "invalid-audio", message: "provider returned an invalid audio file", providerId: id, retryable: false } };
-				return { ...result, source: request.source, providerId: id };
+				return { ...result, source: resolved.source, providerId: id };
 			}
 			last = { ok: false, error: { ...result.error, providerId: id } };
 			if (!result.error.retryable || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return last;

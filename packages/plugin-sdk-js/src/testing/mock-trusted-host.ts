@@ -43,7 +43,7 @@ import type {
 	TrustedJsProjectInfoV0,
 	TrustedJsTrustedViewV0,
 } from "../host";
-import { resolveAudioProviderOptions, TRUSTED_JS_SDK_VERSION } from "../host";
+import { resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "../host";
 
 export interface MockTrustedJsHostOptions {
 	audioQuality?: import("../host").TrustedJsAudioQualityV0;
@@ -373,17 +373,12 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 			if (this.disposed) return { ok: false, error: { category: "cancelled", message: "mock host is disposed", retryable: false } };
 			if (!request?.source) return { ok: false, error: { category: "unsupported-source", message: "audio source is required", retryable: false } };
 			const quality = request.quality ?? this.options.audioQuality;
-			const matches = (provider: TrustedJsAudioProviderV0) => {
-				if (request.providerId && provider.providerId !== request.providerId) return false;
-				if (request.source.kind === "platform-track") return provider.supports.platformIds?.includes(request.source.platformId) ?? false;
-				try {
-					const url = new URL(request.source.url);
-					if (url.protocol !== "https:") return false;
-					return provider.supports.links?.some(link => link.host === url.host && (!link.pathPrefix || url.pathname.startsWith(link.pathPrefix))) ?? false;
-				} catch { return false; }
-			};
-			const matching = [...this.audioProviders.values()].filter(matches);
-			if (!matching.length) return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
+			const resolved = resolveAudioSource(request.source);
+			const matching = resolved && [...this.audioProviders.values()].filter(provider =>
+				(request.providerId === undefined || provider.providerId === request.providerId) &&
+				resolved.matches(provider),
+			);
+			if (!resolved || !matching?.length) return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
 			const providers = matching.filter(p => quality === undefined || p.supports.quality.includes(quality))
 				.sort((a, b) => a.providerId.localeCompare(b.providerId));
 			if (!providers.length) return { ok: false, error: { category: "unavailable", message: `No matching audio provider supports quality: ${quality}`, providerId: request.providerId, retryable: false } };
@@ -393,11 +388,11 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 				if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
 				try {
 					const result = await provider.fetch({
-						source: request.source, quality, signal,
+						source: { ...resolved.source }, quality, signal,
 						options: resolveAudioProviderOptions(provider, request.options, this.options.audioProviderOptions?.[provider.providerId]),
 					});
 					if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
-					if (result.ok) return { ...result, source: request.source, providerId: provider.providerId };
+					if (result.ok) return { ...result, source: resolved.source, providerId: provider.providerId };
 					if (!result.error.retryable || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return result;
 					last = result;
 				} catch (error) { last = { ok: false, error: { category: "provider-error", message: String(error instanceof Error ? error.message : error), providerId: provider.providerId, retryable: false } }; }

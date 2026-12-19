@@ -259,6 +259,41 @@ export interface TrustedJsAudioProviderV0 {
 	fetch(input: TrustedJsAudioProviderFetchInputV0): Promise<TrustedJsAudioFetchResultV0>;
 }
 
+/** Validate once per request and route only by the declared source capabilities. */
+export function resolveAudioSource(input: TrustedJsAudioSourceV0) {
+	if (input?.kind === "platform-track") {
+		const { platformId, trackId } = input;
+		if (typeof platformId !== "string" || typeof trackId !== "string" || !trackId.trim())
+			return;
+		const id = platformId.trim().toLowerCase();
+		const labels = id.split(".");
+		if (labels.length < 2 || !labels.every(label => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)))
+			return;
+		return {
+			source: { kind: input.kind, platformId: id, trackId } as const,
+			matches: ({ supports }: TrustedJsAudioProviderV0) =>
+				supports.platformIds?.includes(id) ?? false,
+		};
+	}
+	if (input?.kind !== "link" || typeof input.url !== "string") return;
+	const raw = input.url.trim();
+	if (!/^https:\/\/[^/\\\s]/i.test(raw)) return;
+	try {
+		const url = new URL(raw);
+		if (url.username || url.password) return;
+		return {
+			source: { kind: input.kind, url: url.href } as const,
+			matches: ({ supports }: TrustedJsAudioProviderV0) =>
+				supports.links?.some(({ host, pathPrefix }) =>
+					typeof host === "string" && host.toLowerCase() === url.host &&
+					url.pathname.startsWith(pathPrefix ?? ""),
+				) ?? false,
+		};
+	} catch {
+		return;
+	}
+}
+
 export function resolveAudioProviderOptions(
 	provider: TrustedJsAudioProviderV0,
 	overrides?: TrustedJsAudioFetchRequestV0["options"],

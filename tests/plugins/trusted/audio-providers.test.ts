@@ -18,6 +18,44 @@ const provider = (providerId: string, priority = 0): TrustedJsAudioProviderV0 =>
 	}),
 });
 
+it("routes canonical platform tracks and HTTPS links only to declared providers", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "sources" });
+	try {
+		const tracks = vi.fn(provider("tracks").fetch);
+		const links = vi.fn(provider("links").fetch);
+		audio.registerProvider({ ...provider("tracks"), fetch: tracks });
+		audio.registerProvider({
+			...provider("links"), fetch: links,
+			supports: { links: [{ host: "music.example", pathPrefix: "/song/" }], quality: ["Hi-Res"] },
+		});
+		const track = { ...source, trackId: "00Ab" };
+		await expect(audio.acquire!({
+			source: { ...track, platformId: " COM.Example.Music " },
+		})).resolves.toMatchObject({ ok: true, source: track, providerId: "tracks" });
+		expect(tracks.mock.calls[0][0].source).toEqual(track);
+		const link = { kind: "link", url: "https://music.example/song/01?q=A" } as const;
+		await expect(audio.acquire!({
+			source: { ...link, url: "https://MUSIC.example:443/song/01?q=A" },
+		})).resolves.toMatchObject({ ok: true, source: link, providerId: "links" });
+		expect(links.mock.calls[0][0].source).toEqual(link);
+		for (const invalid of [
+			{ ...source, trackId: " " },
+			{ ...link, url: "http://music.example/song/01" },
+			{ ...link, url: "https://music.example/album/01" },
+			{ ...link, url: "https://other.example/song/01" },
+			{ ...link, url: "/song/01" },
+		]) {
+			await expect(audio.fetch({ source: invalid })).resolves.toMatchObject({
+				ok: false, error: { category: "unsupported-source" },
+			});
+		}
+		expect(tracks).toHaveBeenCalledOnce();
+		expect(links).toHaveBeenCalledOnce();
+	} finally {
+		handle.dispose();
+	}
+});
+
 it("acquires validated audio and loads only on explicit request", async () => {
 	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "acquire" });
 	try {
