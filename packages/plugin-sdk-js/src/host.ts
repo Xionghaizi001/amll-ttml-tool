@@ -147,9 +147,96 @@ export interface TrustedJsAudioFileV0 {
 	type?: string;
 }
 
+/** A normalized audio source accepted by the audio fetch center. */
+export type TrustedJsAudioSourceV0 =
+	| { kind: "platform-track"; platformId: string; trackId: string }
+	| { kind: "link"; url: string };
+
+export type TrustedJsAudioQualityV0 =
+	| "省流"
+	| "标准"
+	| "高质量"
+	| "无损"
+	| "Hi-Res";
+
+export type TrustedJsAudioProviderOptionV0 =
+	| {
+			id: string;
+			label: string;
+			type: "boolean";
+			defaultValue: boolean;
+	  }
+	| {
+			id: string;
+			label: string;
+			type: "select";
+			defaultValue: string;
+			choices: Array<{ value: string; label: string }>;
+	  };
+
+export type TrustedJsAudioFetchErrorCategoryV0 =
+	| "unsupported-source"
+	| "not-found"
+	| "unavailable"
+	| "network"
+	| "rate-limited"
+	| "authentication-required"
+	| "invalid-audio"
+	| "cancelled"
+	| "provider-error";
+
+export type TrustedJsAudioFetchResultV0 =
+	| {
+			ok: true;
+			file: TrustedJsAudioFileV0;
+			source: TrustedJsAudioSourceV0;
+			providerId: string;
+			attribution?: string;
+	  }
+	| {
+			ok: false;
+			error: {
+				category: TrustedJsAudioFetchErrorCategoryV0;
+				message: string;
+				providerId?: string;
+				retryable: boolean;
+			};
+	  };
+
+export interface TrustedJsAudioFetchRequestV0 {
+	source: TrustedJsAudioSourceV0;
+	signal?: AbortSignal;
+	providerId?: string;
+	quality?: TrustedJsAudioQualityV0;
+	options?: Record<string, boolean | string>;
+}
+
+export interface TrustedJsAudioProviderFetchInputV0 {
+	source: TrustedJsAudioSourceV0;
+	quality?: TrustedJsAudioQualityV0;
+	options: Record<string, boolean | string>;
+	signal: AbortSignal;
+}
+
+export interface TrustedJsAudioProviderV0 {
+	providerId: string;
+	name: string;
+	supports: {
+		platformIds?: string[];
+		links?: Array<{ host: string; pathPrefix?: string }>;
+		quality: TrustedJsAudioQualityV0[];
+	};
+	options?: TrustedJsAudioProviderOptionV0[];
+	fetch(input: TrustedJsAudioProviderFetchInputV0): Promise<TrustedJsAudioFetchResultV0>;
+}
+
 export interface TrustedJsAudioV0 {
 	getState(): TrustedJsAudioStateV0;
 	onChanged(listener: (state: TrustedJsAudioStateV0) => void): DisposableV0;
+	/** Register a source provider until the returned handle is disposed. */
+	registerProvider(provider: TrustedJsAudioProviderV0): DisposableV0;
+	/** Fetch audio through the host's provider selection and fallback policy. */
+	fetch(request: TrustedJsAudioFetchRequestV0): Promise<TrustedJsAudioFetchResultV0>;
 	/**
 	 * Replaces the loaded audio the way opening an audio file does, including
 	 * the host merging the file's tags into document metadata. Resolves after

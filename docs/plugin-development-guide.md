@@ -419,11 +419,35 @@ useEffect(() => {
 | --- | --- |
 | `getState()` | `const audio = host.audio.getState();` |
 | `onChanged(listener)` | `const sub = host.audio.onChanged(state => console.log(state.currentTimeMs));` |
+| `registerProvider(provider)` | `const sub = host.audio.registerProvider(provider);` |
+| `fetch(request)` | `const r = await host.audio.fetch({ source, quality: "标准", signal });` |
 | `load(file)` | `const r = await host.audio.load({ name: "song.flac", data: bytes, type: "audio/flac" });` |
 
 状态字段为 engineState、loaded、durationMs、currentTimeMs、playbackRate。时间字段单位为毫秒。没有 `audio.play/pause/seek` 或音频采样读取方法。
 
 `load` 与打开音频文件相同：替换当前音频，并把音频标签合并进文档元数据（作为宿主事务）。`name` 必须带宿主支持的音频后缀，`data` 为非空 `ArrayBuffer`，`type` 可选。解码完成后返回 `HostResult<null>`：参数不合法为 `invalid-params`，解码失败为 `internal`，插件卸载为 `cancelled`。不需要额外 capability。音频字节通常来自 `host.network.download` 或 `host.files`。
+
+在 `activate` 中注册音源提供者。`providerId` 须稳定且唯一，调用 `sub.dispose()` 可提前注销。下例中的 `downloadTrack` 由插件实现，接收 `{ source, quality, options, signal }`，异步返回 `TrustedJsAudioFetchResultV0`。
+
+```ts
+const sub = host.audio.registerProvider({
+  providerId: `${pluginId}.music`,
+  name: "示例音源",
+  supports: {
+    platformIds: ["com.example.music"],
+    links: [{ host: "music.example.com", pathPrefix: "/song/" }],
+    quality: ["省流", "标准", "高质量", "无损", "Hi-Res"],
+  },
+  options: [{ id: "cache", label: "使用缓存", type: "boolean", defaultValue: true }],
+  fetch: downloadTrack,
+});
+```
+
+`source` 可传 `{ kind: "platform-track", platformId: "com.example.music", trackId: "001" }` 或 `{ kind: "link", url: "https://music.example.com/song/001" }`。歌曲 ID 保留为字符串。HTTPS 链接按主机精确匹配，`pathPrefix` 可选。指定 `quality` 时只匹配支持该音质的提供者，指定 `providerId` 时只尝试该提供者。
+
+`options` 支持布尔项（`boolean`）和单选项（`select`，另传 `choices: [{ value, label }]`）。请求省略 `options` 时使用各项的 `defaultValue`，传入 `options: { cache: false }` 时整组替换，仅本次生效。不要在选项中传递凭证。
+
+`fetch` 只获取音频。成功后用 `await host.audio.load(r.file)` 加载，实际来源和提供者见 `r.source`、`r.providerId`。失败时读取 `r.error.category` 和 `r.error.retryable`，取消时类别为 `cancelled`。
 
 ### `host.bpm`
 

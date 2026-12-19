@@ -19,6 +19,9 @@ import type {
 	TrustedJsHostV0,
 	TrustedJsRomanizationPredictorV0,
 	TrustedJsAudioStateV0,
+	TrustedJsAudioProviderV0,
+	TrustedJsAudioFetchRequestV0,
+	TrustedJsAudioFetchResultV0,
 	TrustedJsBpmStateV0,
 	TrustedJsModeV0,
 	TrustedJsProjectInfoV0,
@@ -154,6 +157,70 @@ export interface TrustedJsHostPorts {
 	/** Unique seed for ids of inserted lines/words; injectable for tests. */
 	createEditSeed?(pluginId: string): string;
 }
+
+type RegisteredAudioProvider = { provider: TrustedJsAudioProviderV0; owner: string };
+const audioProviders = new Map<string, RegisteredAudioProvider>();
+
+const sourceMatchesProvider = (
+	provider: TrustedJsAudioProviderV0,
+	source: TrustedJsAudioFetchRequestV0["source"],
+) => {
+	if (source.kind === "platform-track")
+		return provider.supports.platformIds?.includes(source.platformId) ?? false;
+	try {
+		const url = new URL(source.url);
+		if (url.protocol !== "https:") return false;
+		return provider.supports.links?.some((link) =>
+			link.host === url.host && (!link.pathPrefix || url.pathname.startsWith(link.pathPrefix)),
+		) ?? false;
+	} catch {
+		return false;
+	}
+};
+
+const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
+	ok: false,
+	error: { category: "cancelled", message: "audio fetch cancelled", retryable: false },
+});
+
+const fetchAudio = async (
+	request: TrustedJsAudioFetchRequestV0,
+): Promise<TrustedJsAudioFetchResultV0> => {
+	if (request.signal?.aborted) return cancelledAudioFetch();
+	const candidates = [...audioProviders.values()]
+		.filter(({ provider }) =>
+			(!request.providerId || provider.providerId === request.providerId) &&
+			sourceMatchesProvider(provider, request.source) &&
+			(!request.quality || provider.supports.quality.includes(request.quality)),
+		)
+		.sort((a, b) => a.provider.providerId.localeCompare(b.provider.providerId));
+	if (!candidates.length)
+		return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
+	let last: TrustedJsAudioFetchResultV0 | undefined;
+	for (const { provider } of candidates) {
+		if (request.signal?.aborted) return cancelledAudioFetch();
+		try {
+			const result = await provider.fetch({
+				source: request.source,
+				quality: request.quality,
+				options: request.options ?? Object.fromEntries((provider.options ?? []).map((option) => [option.id, option.defaultValue])),
+				signal: request.signal ?? new AbortController().signal,
+			});
+			if (request.signal?.aborted) return cancelledAudioFetch();
+			if (result.ok) {
+				if (!(result.file?.data instanceof ArrayBuffer) || result.file.data.byteLength === 0 ||
+					!result.file.name || !isAudioFileExtension(getFileExtension(result.file.name)))
+					return { ok: false, error: { category: "invalid-audio", message: "provider returned an invalid audio file", providerId: provider.providerId, retryable: false } };
+				return { ...result, source: request.source, providerId: provider.providerId };
+			}
+			if (!result.error.retryable || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return result;
+			last = result;
+		} catch (error) {
+			last = { ok: false, error: { category: "provider-error", message: error instanceof Error ? error.message : String(error), providerId: provider.providerId, retryable: false } };
+		}
+	}
+	return last ?? { ok: false, error: { category: "unavailable", message: "audio providers unavailable", retryable: true } };
+};
 
 export interface TrustedJsHostHandle {
 	host: TrustedJsHostV0;
@@ -342,6 +409,33 @@ export const createTrustedJsHost = (
 		},
 		audio: {
 			getState: () => ports.getAudioState(),
+			registerProvider: (provider) => {
+				assertActive();
+				if (!provider || !provider.providerId || !provider.name || !provider.supports?.quality?.length || typeof provider.fetch !== "function")
+					throw new Error("Invalid audio provider declaration");
+				if (audioProviders.has(provider.providerId))
+					throw new Error(`Audio provider already registered: ${provider.providerId}`);
+				audioProviders.set(provider.providerId, { provider, owner: pluginId });
+				return track(() => {
+					if (audioProviders.get(provider.providerId)?.owner === pluginId)
+						audioProviders.delete(provider.providerId);
+				});
+			},
+			fetch: async (request) => {
+				assertActive();
+				if (!request?.source) return { ok: false, error: { category: "unsupported-source", message: "audio source is required", retryable: false } };
+				const controller = new AbortController();
+				const abort = () => controller.abort();
+				lifecycle.signal.addEventListener("abort", abort, { once: true });
+				request.signal?.addEventListener("abort", abort, { once: true });
+				try {
+					const result = await fetchAudio({ ...request, signal: controller.signal });
+					return controller.signal.aborted ? cancelledAudioFetch() : result;
+				} finally {
+					lifecycle.signal.removeEventListener("abort", abort);
+					request.signal?.removeEventListener("abort", abort);
+				}
+			},
 			load: async (file) => {
 				const cancelled = {
 					ok: false as const,

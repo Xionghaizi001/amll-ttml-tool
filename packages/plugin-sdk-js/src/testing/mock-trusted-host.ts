@@ -32,6 +32,8 @@ import type {
 	DocumentChangedEventV0,
 	TrustedJsApplyEditOptionsV0,
 	TrustedJsAudioFileV0,
+	TrustedJsAudioProviderV0,
+	TrustedJsAudioFetchResultV0,
 	TrustedJsCommandRegistrationV0,
 	TrustedJsFileV0,
 	TrustedJsFormatProviderV0,
@@ -230,6 +232,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	private offlineState: boolean;
 	private localeState: string;
 	private readonly localeListeners = new Set<(locale: string) => void>();
+	private readonly audioProviders = new Map<string, TrustedJsAudioProviderV0>();
 	private idSequence = 0;
 
 	constructor(private readonly options: MockTrustedJsHostOptions) {
@@ -355,6 +358,44 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	}
 	readonly audio: TrustedJsHostV0["audio"] = {
 		getState: () => clone(this.audioState),
+		registerProvider: (provider) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			if (!provider?.providerId || !provider.name || !provider.supports?.quality?.length || typeof provider.fetch !== "function")
+				throw new Error("Invalid audio provider declaration");
+			if (this.audioProviders.has(provider.providerId))
+				throw new Error(`Audio provider already registered: ${provider.providerId}`);
+			this.audioProviders.set(provider.providerId, provider);
+			return { dispose: () => { if (this.audioProviders.get(provider.providerId) === provider) this.audioProviders.delete(provider.providerId); } };
+		},
+		fetch: async (request) => {
+			if (this.disposed) return { ok: false, error: { category: "cancelled", message: "mock host is disposed", retryable: false } };
+			if (!request?.source) return { ok: false, error: { category: "unsupported-source", message: "audio source is required", retryable: false } };
+			const matches = (provider: TrustedJsAudioProviderV0) => {
+				if (request.providerId && provider.providerId !== request.providerId) return false;
+				if (request.quality && !provider.supports.quality.includes(request.quality)) return false;
+				if (request.source.kind === "platform-track") return provider.supports.platformIds?.includes(request.source.platformId) ?? false;
+				try {
+					const url = new URL(request.source.url);
+					if (url.protocol !== "https:") return false;
+					return provider.supports.links?.some(link => link.host === url.host && (!link.pathPrefix || url.pathname.startsWith(link.pathPrefix))) ?? false;
+				} catch { return false; }
+			};
+			const providers = [...this.audioProviders.values()].filter(matches).sort((a, b) => a.providerId.localeCompare(b.providerId));
+			if (!providers.length) return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
+			const signal = request.signal ?? new AbortController().signal;
+			let last: TrustedJsAudioFetchResultV0 | undefined;
+			for (const provider of providers) {
+				if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
+				try {
+					const result = await provider.fetch({ source: request.source, quality: request.quality, options: request.options ?? Object.fromEntries((provider.options ?? []).map(option => [option.id, option.defaultValue])), signal });
+					if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
+					if (result.ok) return { ...result, source: request.source, providerId: provider.providerId };
+					if (!result.error.retryable || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return result;
+					last = result;
+				} catch (error) { last = { ok: false, error: { category: "provider-error", message: String(error instanceof Error ? error.message : error), providerId: provider.providerId, retryable: false } }; }
+			}
+			return last ?? { ok: false, error: { category: "unavailable", message: "audio providers unavailable", retryable: true } };
+		},
 		load: async (file) => {
 			if (this.disposed)
 				return {
@@ -973,6 +1014,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 		this.selectionListeners.clear();
 		this.localeListeners.clear();
 		this.audioListeners.clear();
+		this.audioProviders.clear();
 		this.bpmListeners.clear();
 		this.tapListener = undefined;
 	}
