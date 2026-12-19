@@ -1,5 +1,6 @@
 import {
 	Alert24Regular,
+	Speaker224Regular,
 	Info24Regular,
 	Keyboard24Regular,
 	PaintBrush24Regular,
@@ -18,6 +19,8 @@ import {
 } from "$/states/dialogs.ts";
 import { PluginManager } from "$/modules/plugin-store/PluginStoreDialog";
 import { SettingsAboutTab } from "./about";
+import { SettingsAudioTab } from "./audio";
+import { LocalLibrary } from "./local-library";
 import { SettingsCommonTab } from "./common";
 import { useSettingsViews } from "$/plugins/ui/settings-views";
 import { localizeText } from "$/plugins/ui/localized-text";
@@ -25,7 +28,7 @@ import { SettingsKeyBindingsDialog } from "./keybindings";
 import { SettingsPersonalizationTab } from "./personalization";
 import styles from "./SettingsDialog.module.css";
 
-type SettingsSubpage = "customPalette";
+type SettingsSubpage = "customPalette" | "localLibrary";
 
 const contentTransition = {
 	duration: 0.25,
@@ -65,6 +68,11 @@ export const SettingsDialog = memo(() => {
 				label: t("settingsDialog.tab.general", "常规"),
 			},
 			{
+				value: "audio",
+				icon: Speaker224Regular,
+				label: t("settingsDialog.tab.audio", "音频"),
+			},
+			{
 				value: "keybinding",
 				icon: Keyboard24Regular,
 				label: t("settingsDialog.tab.keybindings", "按键绑定"),
@@ -95,11 +103,11 @@ export const SettingsDialog = memo(() => {
 		tabConfig.find((tab) => tab.value === activeTab) ?? tabConfig[0];
 	const activeTabTitle = activeTabConfig.label;
 	const subpageTitle =
-		activeTab === "personalization"
-			? activeSubpage === "customPalette"
+		activeTab === "audio" && activeSubpage === "localLibrary"
+			? t("settings.audio.library", "本地歌曲库")
+			: activeTab === "personalization" && activeSubpage === "customPalette"
 				? t("settings.spectrogram.customPaletteTitle", "自定义频谱图配色")
-				: null
-			: null;
+				: null;
 	const onSubpageChange = (nextSubpage: SettingsSubpage | null) => {
 		setActiveSubpage(nextSubpage);
 	};
@@ -213,12 +221,26 @@ export const SettingsDialog = memo(() => {
 												transition={contentTransition}
 											>
 												{activeTab === "common" && <SettingsCommonTab />}
+												{activeTab === "audio" &&
+													(activeSubpage === "localLibrary" ? (
+														<LocalLibrary />
+													) : (
+														<SettingsAudioTab
+															openLibrary={() =>
+																onSubpageChange("localLibrary")
+															}
+														/>
+													))}
 												{activeTab === "keybinding" && (
 													<SettingsKeyBindingsDialog />
 												)}
 												{activeTab === "personalization" && (
 													<SettingsPersonalizationTab
-														subpage={activeSubpage}
+														subpage={
+															activeSubpage === "customPalette"
+																? activeSubpage
+																: null
+														}
 														onSubpageChange={onSubpageChange}
 													/>
 												)}

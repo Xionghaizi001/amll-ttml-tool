@@ -4,14 +4,11 @@ import {
 	History24Regular,
 	Keyboard12324Regular,
 	LocalLanguage24Regular,
-	MusicNote224Regular,
 	PaddingLeft24Regular,
 	PaddingRight24Regular,
 	Save24Regular,
-	Speaker224Regular,
 	Stack24Regular,
 	Timer24Regular,
-	TopSpeed24Regular,
 	Translate24Regular,
 } from "@fluentui/react-icons";
 import {
@@ -25,12 +22,6 @@ import {
 import { useAtom, useSetAtom } from "jotai";
 import { useTranslation } from "react-i18next";
 import { applyDefaultTtmlAuthorMetadata } from "$/application/project";
-import {
-	playbackRateAtom,
-	stretchAlgorithmAtom,
-	volumeAtom,
-} from "$/modules/audio/states";
-import type { StretchAlgorithm } from "$/modules/ffmpeg/types";
 import { GithubIcon } from "$/modules/project/modals/PlatformIcons";
 import {
 	autosaveEnabledAtom,
@@ -69,9 +60,6 @@ export const SettingsCommonTab = () => {
 	);
 	const [smartFirstWord, setSmartFirstWord] = useAtom(smartFirstWordAtom);
 	const [smartLastWord, setSmartLastWord] = useAtom(smartLastWordAtom);
-	const [volume, setVolume] = useAtom(volumeAtom);
-	const [playbackRate, setPlaybackRate] = useAtom(playbackRateAtom);
-	const [stretchAlgorithm, setStretchAlgorithm] = useAtom(stretchAlgorithmAtom);
 	const [autosaveEnabled, setAutosaveEnabled] = useAtom(autosaveEnabledAtom);
 	const [autosaveInterval, setAutosaveInterval] = useAtom(autosaveIntervalAtom);
 	const [autosaveLimit, setAutosaveLimit] = useAtom(autosaveLimitAtom);
@@ -403,87 +391,6 @@ export const SettingsCommonTab = () => {
 							checked={smartLastWord}
 							onCheckedChange={setSmartLastWord}
 						/>
-					}
-				/>
-			</SettingsGroup>
-
-			<SettingsGroup title={t("settings.group.playback", "播放")}>
-				<SettingsRow icon={<Speaker224Regular />}>
-					<Flex direction="column" gap="2" align="start">
-						<Flex
-							align="center"
-							justify="between"
-							style={{ alignSelf: "stretch" }}
-						>
-							<Text>{t("settings.common.volume", "音乐音量")}</Text>
-							<Text wrap="nowrap" color="gray" size="1">
-								{(volume * 100).toFixed()}%
-							</Text>
-						</Flex>
-						<Slider
-							min={0}
-							max={1}
-							defaultValue={[volume]}
-							step={0.01}
-							onValueChange={(v) => setVolume(v[0])}
-						/>
-					</Flex>
-				</SettingsRow>
-
-				<SettingsRow icon={<TopSpeed24Regular />}>
-					<Flex direction="column" gap="2" align="start">
-						<Flex
-							align="center"
-							justify="between"
-							style={{ alignSelf: "stretch" }}
-						>
-							<Text>{t("settings.common.playbackRate", "播放速度")}</Text>
-							<Text wrap="nowrap" color="gray" size="1">
-								{playbackRate.toFixed(2)}x
-							</Text>
-						</Flex>
-						<Slider
-							min={0.1}
-							max={2}
-							defaultValue={[playbackRate]}
-							step={0.05}
-							onValueChange={(v) => setPlaybackRate(v[0])}
-						/>
-					</Flex>
-				</SettingsRow>
-
-				<SettingsRow
-					icon={<MusicNote224Regular />}
-					title={t("settings.common.stretchAlgorithm", "音频变速算法")}
-					description={
-						stretchAlgorithm === "spectral"
-							? t(
-									"settings.common.stretchAlgorithmDesc.spectral",
-									"Spectral（频域相位声码器）：保真度更高，但可能略微增加资源占用",
-								)
-							: t(
-									"settings.common.stretchAlgorithmDesc.wsola",
-									"WSOLA（时域波形相似叠加）：旧的变速算法。音质较差，但占用低",
-								)
-					}
-					action={
-						<Select.Root
-							value={stretchAlgorithm}
-							onValueChange={(v) => setStretchAlgorithm(v as StretchAlgorithm)}
-						>
-							<Select.Trigger />
-							<Select.Content>
-								<Select.Item value="spectral">
-									{t(
-										"settings.common.stretchAlgorithmOptions.spectral",
-										"Spectral",
-									)}
-								</Select.Item>
-								<Select.Item value="wsola">
-									{t("settings.common.stretchAlgorithmOptions.wsola", "WSOLA")}
-								</Select.Item>
-							</Select.Content>
-						</Select.Root>
 					}
 				/>
 			</SettingsGroup>

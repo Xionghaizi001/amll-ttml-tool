@@ -92,6 +92,18 @@
 		"loading": "面板载入中…"
 	},
 	"settings": {
+		"audio": {
+			"sources": "音频来源",
+			"library": "本地歌曲库",
+			"unsupported": "当前浏览器不支持文件夹授权，请使用新版 Chrome 或 Edge。",
+			"hint": "只读扫描所选文件夹及其子文件夹。移除文件夹不会删除本地文件。",
+			"add": "添加文件夹",
+			"busy": "正在更新歌曲库…",
+			"error": "歌曲库更新失败，请检查文件夹读取权限和浏览器存储设置。",
+			"count": "{total} 个音频文件",
+			"scan": "重新扫描",
+			"remove": "移除"
+		},
 		"common": {
 			"layoutModeOptions": {
 				"simple": "简单模式",
@@ -318,6 +330,7 @@
 			"spectrogram": "频谱图",
 			"keybindings": "按键绑定",
 			"about": "关于",
+			"audio": "音频",
 			"general": "常规",
 			"appearance": "个性化"
 		}

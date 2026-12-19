@@ -92,6 +92,18 @@
 		"loading": "Panel loading…"
 	},
 	"settings": {
+		"audio": {
+			"sources": "Audio sources",
+			"library": "Local music library",
+			"unsupported": "Folder access is unavailable in this browser. Use a recent version of Chrome or Edge.",
+			"hint": "Scans the selected folders and their subfolders with read-only access. Removing a folder leaves its files intact.",
+			"add": "Add folder",
+			"busy": "Updating library…",
+			"error": "Could not update the library. Check folder access and browser storage settings.",
+			"count": "Audio files: {total}",
+			"scan": "Rescan",
+			"remove": "Remove"
+		},
 		"common": {
 			"layoutModeOptions": {
 				"simple": "Simple Mode",
@@ -318,6 +330,7 @@
 			"spectrogram": "Spectrogram",
 			"keybindings": "Keyboard Shortcuts",
 			"about": "About",
+			"audio": "Audio",
 			"general": "General",
 			"appearance": "Appearance"
 		}
