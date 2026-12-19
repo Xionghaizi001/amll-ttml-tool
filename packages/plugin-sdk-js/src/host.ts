@@ -221,6 +221,8 @@ export interface TrustedJsAudioProviderFetchInputV0 {
 export interface TrustedJsAudioProviderV0 {
 	providerId: string;
 	name: string;
+	/** Higher values run first unless overridden by host preferences. Defaults to 0. */
+	priority?: number;
 	supports: {
 		platformIds?: string[];
 		links?: Array<{ host: string; pathPrefix?: string }>;
