@@ -753,6 +753,9 @@ export interface TrustedJsRomanizationV0 {
 
 /** Trusted-tier only: first-class pages and host view slots. */
 export interface TrustedJsViewsV0 {
+	/** Shared live lyrics preview. The host has priority, then plugins in mount order.
+	 * Waiting instances render an empty slot. Provide a parent with a defined height. */
+	readonly Preview: TrustedJsViewV0;
 	registerMode(input: TrustedJsModeV0): DisposableV0;
 	/**
 	 * Gets the Ribbon Bar registration point belonging to a view. The built-in

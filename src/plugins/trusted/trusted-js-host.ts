@@ -3,6 +3,7 @@ import { createGithubAuth } from "$/plugins/adapters/github-auth";
 import { registerRomanizationPredictor } from "$/plugins/adapters/romanization";
 import { pluginSegmentation } from "$/plugins/adapters/segmentation";
 import { createPluginEditor } from "$/plugins/ui/plugin-editor";
+import { PluginPreview } from "$/plugins/ui/PreviewSession";
 import { TrustedJsStateStorage } from "./trusted-js-state-storage";
 import type { TrustedJsHostV0 } from "@amll-ttml-tool/plugin-sdk-js";
 import { notifyPlugin, registerNotificationHandler, toast } from "$/plugins/adapters/notifications";
@@ -187,6 +188,7 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 		},
 	}, signal),
 	views: pluginViewService,
+	Preview: PluginPreview,
 	getEnablementContext: getHostEnablementContext,
 	registerMode: registerHostMode,
 };

@@ -3,9 +3,9 @@ import { motion } from "framer-motion";
 import { type FC, lazy } from "react";
 import { extensionRegistry } from "$/plugins/adapters/extension-host";
 import { registerHostMode } from "$/plugins/adapters/mode-contributions";
+import { HostPreview } from "$/plugins/ui/PreviewSession";
 
 const LyricLinesView = lazy(() => import("$/modules/lyric-editor/components"));
-const AMLLWrapper = lazy(() => import("$/components/AMLLWrapper"));
 const EditModeRibbonBar = lazy(
 	() => import("$/components/RibbonBar/edit-mode"),
 );
@@ -45,7 +45,7 @@ const PreviewMainView: FC = () => (
 			animate={{ opacity: 1 }}
 			exit={{ opacity: 0 }}
 		>
-			<AMLLWrapper />
+			<HostPreview />
 		</motion.div>
 	</Box>
 );

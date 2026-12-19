@@ -265,6 +265,7 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 			hasWordSelection: selection.wordIds.length > 0,
 			hasSelection: selection.lineIds.length + selection.wordIds.length > 0,
 		}),
+		Preview: () => null,
 		registerMode: (scope, input) => scope.registerMode(input),
 		createEditSeed: () => {
 			seedSequence += 1;

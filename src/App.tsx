@@ -52,6 +52,7 @@ import { ensureFormatCommandsRegistered } from "./plugins/adapters/format-comman
 import { lyricFileFlow } from "./plugins/adapters/lyric-file-flow-host.ts";
 import { ensureBuiltinFormatsRegistered } from "./plugins/builtin/formats/index.ts";
 import { ensureBuiltinModesRegistered } from "./plugins/builtin/modes/index.tsx";
+import { PreviewSession } from "./plugins/ui/PreviewSession.tsx";
 import { ThemeHost } from "./plugins/ui/ThemeHost.tsx";
 import { factoryPluginsLoaded } from "./plugins/trusted/trusted-js-host.ts";
 import { TrustedJsHost } from "./plugins/ui/TrustedJsHost.tsx";
@@ -265,6 +266,7 @@ function EditorApp() {
 			>
 				<div className={styles.appContent} data-slot="app-root">
 					<ThemeHost />
+					<PreviewSession />
 					<TrustedJsHost />
 					<AutosaveManager />
 					<GlobalDragOverlay />

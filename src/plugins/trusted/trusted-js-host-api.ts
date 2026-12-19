@@ -149,6 +149,7 @@ export interface TrustedJsHostPorts {
 	createGithub(signal: AbortSignal): TrustedJsHostV0["github"];
 	executeCommand(id: string, args?: JsonValue): Promise<unknown>;
 	views: TrustedJsViewPort;
+	Preview: TrustedJsHostV0["views"]["Preview"];
 	getEnablementContext(): EnablementContext;
 	/**
 	 * Mode registration entry. The application host passes the same
@@ -748,6 +749,7 @@ export const createTrustedJsHost = (
 			},
 		},
 		views: {
+			Preview: ports.Preview,
 			registerMode: (input) => {
 				assertActive();
 				return ports.registerMode(scope, input);

@@ -354,6 +354,12 @@ host.views.registerView({
 
 词编辑器收到 `word`、`layout: "simple" | "advanced"`。`word-adornment` / `line-adornment` 收到 targetId，需自行读取快照并订阅变化。多个文本输入转换器中首个返回 patch 的贡献生效；钩子不能异步等待，也不要在其中再次提交事务。
 
+### `host.views.Preview`
+
+在有明确高度的容器中渲染 `<host.views.Preview />`，即可显示当前文档的实时歌词预览。它与宿主共享播放进度和预览设置，点击歌词也会跳转宿主播放位置。
+
+同一进程只有一个预览播放器。宿主进入预览页时立即收回播放器，退出后交给最早挂载且仍未卸载的插件预览。等待期间组件显示为空白，隐藏组件仍会占位，不再使用时请卸载。
+
 ### `host.views.registerMode(input)`
 
 ```tsx

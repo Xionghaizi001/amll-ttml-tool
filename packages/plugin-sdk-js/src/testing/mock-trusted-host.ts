@@ -882,6 +882,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	};
 
 	readonly views: TrustedJsHostV0["views"] = {
+		Preview: () => null,
 		registerMode: (input) => this.modeRegistry.add(input.modeId, input),
 		registerRibbonBar: (viewId) => ({
 			viewId,
