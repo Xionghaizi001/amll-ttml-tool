@@ -18,6 +18,32 @@ const provider = (providerId: string, priority = 0): TrustedJsAudioProviderV0 =>
 	}),
 });
 
+it("acquires validated audio and loads only on explicit request", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "acquire" });
+	try {
+		const steps = ["fetch", "load"] as const;
+		const load = vi.spyOn(audio, "load").mockResolvedValue({ ok: true, value: null });
+		const fetch = vi.fn(provider("a").fetch);
+		audio.registerProvider({ ...provider("a"), fetch });
+		await expect(audio.acquire!({ source })).resolves.toMatchObject({
+			ok: true, source, providerId: "a", completedSteps: ["fetch"],
+		});
+		fetch.mockResolvedValueOnce({
+			ok: true, source, providerId: "a", file: { name: "empty.mp3", data: new ArrayBuffer(0) },
+		});
+		await expect(audio.acquire!({ source, steps })).resolves.toMatchObject({
+			ok: false, failedStep: "fetch", completedSteps: [], error: { category: "invalid-audio" },
+		});
+		expect(load).not.toHaveBeenCalled();
+		await expect(audio.acquire!({ source, steps })).resolves.toMatchObject({
+			ok: true, completedSteps: steps,
+		});
+		expect(load).toHaveBeenCalledOnce();
+	} finally {
+		handle.dispose();
+	}
+});
+
 it("applies host preferences across plugins and never overrides disabled providers", async () => {
 	const owner = createRealTrustedHost({ pluginId: "owner" });
 	const caller = createRealTrustedHost({ pluginId: "caller" });

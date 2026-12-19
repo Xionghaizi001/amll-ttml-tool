@@ -213,6 +213,30 @@ export interface TrustedJsAudioFetchRequestV0 {
 	options?: Record<string, boolean | string>;
 }
 
+export interface TrustedJsAudioAcquireRequestV0 extends TrustedJsAudioFetchRequestV0 {
+	/** Defaults to fetch only. Loading always requires an explicit step. */
+	steps?: readonly ["fetch"] | readonly ["fetch", "load"];
+}
+
+export type TrustedJsAudioAcquireResultV0 =
+	| (Extract<TrustedJsAudioFetchResultV0, { ok: true }> & {
+			completedSteps: ["fetch"] | ["fetch", "load"];
+	  })
+	| (Extract<TrustedJsAudioFetchResultV0, { ok: false }> & {
+			failedStep: "fetch";
+			completedSteps: [];
+	  })
+	| (Extract<HostResult<null>, { ok: false }> & {
+			failedStep: "load";
+			completedSteps: ["fetch"];
+	  })
+	| {
+			ok: false;
+			failedStep: "steps";
+			completedSteps: [];
+			error: { code: "invalid-params"; message: string };
+	  };
+
 export interface TrustedJsAudioProviderFetchInputV0 {
 	source: TrustedJsAudioSourceV0;
 	/** Undefined when the provider should choose its own default. */
@@ -258,6 +282,7 @@ export interface TrustedJsAudioV0 {
 	registerProvider(provider: TrustedJsAudioProviderV0): DisposableV0;
 	/** Fetch audio through the host's provider selection and fallback policy. */
 	fetch(request: TrustedJsAudioFetchRequestV0): Promise<TrustedJsAudioFetchResultV0>;
+	acquire?(request: TrustedJsAudioAcquireRequestV0): Promise<TrustedJsAudioAcquireResultV0>;
 	/**
 	 * Replaces the loaded audio the way opening an audio file does, including
 	 * the host merging the file's tags into document metadata. Resolves after

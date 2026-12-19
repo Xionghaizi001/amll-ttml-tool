@@ -21,6 +21,7 @@ import type {
 	TrustedJsHostV0,
 	TrustedJsRomanizationPredictorV0,
 	TrustedJsAudioStateV0,
+	TrustedJsAudioFileV0,
 	TrustedJsAudioProviderV0,
 	TrustedJsAudioFetchRequestV0,
 	TrustedJsAudioFetchResultV0,
@@ -165,7 +166,9 @@ const sourceMatchesProvider = (
 	source: TrustedJsAudioFetchRequestV0["source"],
 ) => {
 	if (source.kind === "platform-track")
-		return provider.supports.platformIds?.includes(source.platformId) ?? false;
+		return typeof source.trackId === "string" && source.trackId.trim() !== "" &&
+			(provider.supports.platformIds?.includes(source.platformId) ?? false);
+	if (source.kind !== "link" || typeof source.url !== "string") return false;
 	try {
 		const url = new URL(source.url);
 		if (url.protocol !== "https:") return false;
@@ -176,6 +179,12 @@ const sourceMatchesProvider = (
 		return false;
 	}
 };
+
+const isValidAudioFile = (file: TrustedJsAudioFileV0) =>
+	typeof file?.name === "string" &&
+	isAudioFileExtension(getFileExtension(file.name)) &&
+	file.data instanceof ArrayBuffer && file.data.byteLength > 0 &&
+	(file.type === undefined || typeof file.type === "string");
 
 const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
 	ok: false,
@@ -214,8 +223,7 @@ const fetchAudio = async (
 			});
 			if (signal.aborted) return cancelledAudioFetch();
 			if (result.ok) {
-				if (!(result.file?.data instanceof ArrayBuffer) || result.file.data.byteLength === 0 ||
-					!result.file.name || !isAudioFileExtension(getFileExtension(result.file.name)))
+				if (!isValidAudioFile(result.file))
 					return { ok: false, error: { category: "invalid-audio", message: "provider returned an invalid audio file", providerId: id, retryable: false } };
 				return { ...result, source: request.source, providerId: id };
 			}
@@ -429,6 +437,29 @@ export const createTrustedJsHost = (
 				const result = await fetchAudio({ ...request, signal });
 				return signal.aborted ? cancelledAudioFetch() : result;
 			},
+			acquire: async (request) => {
+				const steps = request?.steps === undefined ? ["fetch"] : request.steps;
+				if (!Array.isArray(steps) || steps[0] !== "fetch" ||
+					(steps.length !== 1 && !(steps.length === 2 && steps[1] === "load")))
+					return {
+						ok: false, failedStep: "steps", completedSteps: [],
+						error: { code: "invalid-params", message: "Expected fetch followed by optional load" },
+					};
+				const shouldLoad = steps.length === 2;
+				const fetched = await host.audio.fetch(request);
+				if (!fetched.ok)
+					return { ...fetched, failedStep: "fetch", completedSteps: [] };
+				if (!shouldLoad) return { ...fetched, completedSteps: ["fetch"] };
+				if (request.signal?.aborted || lifecycle.signal.aborted)
+					return {
+						ok: false, failedStep: "load", completedSteps: ["fetch"],
+						error: { code: "cancelled", message: "audio acquisition cancelled before load" },
+					};
+				const loaded = await host.audio.load(fetched.file);
+				if (!loaded.ok)
+					return { ...loaded, failedStep: "load", completedSteps: ["fetch"] };
+				return { ...fetched, completedSteps: ["fetch", "load"] };
+			},
 			load: async (file) => {
 				const cancelled = {
 					ok: false as const,
@@ -438,14 +469,7 @@ export const createTrustedJsHost = (
 					},
 				};
 				if (lifecycle.signal.aborted) return cancelled;
-				if (
-					!file ||
-					typeof file.name !== "string" ||
-					!isAudioFileExtension(getFileExtension(file.name)) ||
-					!(file.data instanceof ArrayBuffer) ||
-					file.data.byteLength === 0 ||
-					(file.type !== undefined && typeof file.type !== "string")
-				)
+				if (!isValidAudioFile(file))
 					return {
 						ok: false,
 						error: {
@@ -526,12 +550,12 @@ export const createTrustedJsHost = (
 			t: (key, params) =>
 				Object.hasOwn(strings, key)
 					? formatPluginString(
-							localizeText(
-								scope.resolveOwnText(`/strings/${key}`, strings[key]),
-								ports.getLocale(),
-							),
-							params,
-						)
+						localizeText(
+							scope.resolveOwnText(`/strings/${key}`, strings[key]),
+							ports.getLocale(),
+						),
+						params,
+					)
 					: key,
 			// Also fires when a language pack overriding this table is enabled
 			// or disabled: either way the plugin must re-read its texts.
@@ -574,11 +598,11 @@ export const createTrustedJsHost = (
 						enablement === undefined
 							? undefined
 							: () =>
-									evaluateEnablement(
-										enablement.ast,
-										ports.getEnablementContext(),
-										enablement.unknownIdents,
-									),
+								evaluateEnablement(
+									enablement.ast,
+									ports.getEnablementContext(),
+									enablement.unknownIdents,
+								),
 				});
 			},
 		},
@@ -723,22 +747,22 @@ export const createTrustedJsHost = (
 						importer === undefined
 							? undefined
 							: async ({ text, fileName }) => {
-									const result = await importer({ text, fileName });
-									return createDocumentFromPluginLines(
-										result.lines,
-										result.metadata,
-										createSeededIdAllocator(nextSeed(pluginId)),
-									);
-								},
+								const result = await importer({ text, fileName });
+								return createDocumentFromPluginLines(
+									result.lines,
+									result.metadata,
+									createSeededIdAllocator(nextSeed(pluginId)),
+								);
+							},
 					exporter:
 						exporter === undefined
 							? undefined
 							: async ({ lyric, fileName }) => {
-									const { lines, metadata } = toPluginDocument(lyric, 0, {
-										includeRuby: true,
-									});
-									return exporter({ document: { lines, metadata }, fileName });
-								},
+								const { lines, metadata } = toPluginDocument(lyric, 0, {
+									includeRuby: true,
+								});
+								return exporter({ document: { lines, metadata }, fileName });
+							},
 				});
 			},
 		},
