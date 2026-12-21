@@ -35,6 +35,7 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 	private sharedBuffer: SharedArrayBuffer | null = null;
 
 	private _assetsPreloaded = false;
+	private ffmpegWasmBlob: Blob | null = null;
 	private ffmpegWasmBlobUrl: string | null = null;
 	private soundtouchWasmBuffer: ArrayBuffer | null = null;
 	private preloadPromise: Promise<void> | null = null;
@@ -262,8 +263,10 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 					this.pingResource(this.config.assets.workletUrl, signal),
 				]);
 
-				const blob = new Blob([ffmpegWasmBuffer], { type: "application/wasm" });
-				this.ffmpegWasmBlobUrl = URL.createObjectURL(blob);
+				this.ffmpegWasmBlob = new Blob([ffmpegWasmBuffer], {
+					type: "application/wasm",
+				});
+				this.ffmpegWasmBlobUrl = URL.createObjectURL(this.ffmpegWasmBlob);
 
 				this.soundtouchWasmBuffer = stWasmBuffer;
 				this._assetsPreloaded = true;
@@ -283,6 +286,21 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 		})();
 
 		return this.preloadPromise;
+	}
+
+	/** Separate decoder and queue, sharing only the assets and audio output. */
+	public createReplacement(): FFmpegAudioEngine {
+		const next = new FFmpegAudioEngine(this.config);
+		if (this.ffmpegWasmBlob && this.soundtouchWasmBuffer) {
+			next.ffmpegWasmBlob = this.ffmpegWasmBlob;
+			next.ffmpegWasmBlobUrl = URL.createObjectURL(this.ffmpegWasmBlob);
+			next.soundtouchWasmBuffer = this.soundtouchWasmBuffer;
+			next._assetsPreloaded = true;
+		}
+		next._volume = this._volume;
+		next._tempo = this._tempo;
+		next._algorithm = this._algorithm;
+		return next;
 	}
 
 	/**
@@ -412,6 +430,7 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 			URL.revokeObjectURL(this.ffmpegWasmBlobUrl);
 			this.ffmpegWasmBlobUrl = null;
 		}
+		this.ffmpegWasmBlob = null;
 		this.soundtouchWasmBuffer = null;
 		this._assetsPreloaded = false;
 	}

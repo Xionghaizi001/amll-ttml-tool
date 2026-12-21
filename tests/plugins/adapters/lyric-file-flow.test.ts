@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { createRealTrustedHost } from "../trusted/real-host-fixture";
+import { loadedAudioAtom } from "$/modules/audio/states";
+import { globalStore } from "$/states/store";
 import { CommandRegistry } from "$/kernel/commands";
 import { ExtensionRegistry, type ExtensionScope } from "$/kernel/extensions";
 import { LyricFormatHandledError } from "$/kernel/formats";
@@ -38,6 +41,7 @@ const sampleLyric = (): TTMLLyric =>
 	}) as unknown as TTMLLyric;
 
 interface HarnessOptions {
+	loadAudio?: (file: File) => Promise<TTMLLyric["metadata"]>;
 	dirty?: boolean;
 	document?: TTMLLyric;
 	saveFileName?: string;
@@ -81,7 +85,7 @@ const createHarness = (options: HarnessOptions = {}) => {
 				state.saved.push(input);
 			},
 		},
-		loadAudio: async () => [],
+		loadAudio: options.loadAudio ?? (async () => []),
 		listProjects: async () => [],
 		getDefaultAuthor: () => ({ githubId: "", githubLogin: "" }),
 		getSaveFileName: () => state.saveFileName,
@@ -107,6 +111,80 @@ const createHarness = (options: HarnessOptions = {}) => {
 };
 
 describe("LyricFileFlow", () => {
+	it("merges acquired tags only after decoding and retains the session on failure", async () => {
+		vi.doMock("$/platform/audio/BrowserAudioRuntime", () => ({
+			browserAudioRuntime: {
+				audioEngineAssets: {},
+				createAudioContext: () => ({
+					createGain: () => ({ gain: {}, connect: vi.fn() }),
+					destination: { maxChannelCount: 2 },
+					sampleRate: 48000,
+				}),
+			},
+		}));
+		const { audioEngine } = await import("$/modules/audio/audio-engine");
+		const { AudioRenderer, DecoderWorkerClient } = await import("$/modules/ffmpeg/core");
+		vi.spyOn(AudioRenderer.prototype, "initialize").mockResolvedValue(undefined);
+		vi.spyOn(AudioRenderer.prototype, "bindQueue").mockResolvedValue(undefined);
+		const decode = vi.spyOn(DecoderWorkerClient.prototype, "init");
+		vi.stubGlobal("fetch", async () => new Response(new Uint8Array([0, 97, 115, 109])));
+		vi.stubGlobal("Worker", class {
+			onmessage?: (event: MessageEvent) => void;
+			postMessage({ type }: { type: string }) {
+				if (type !== "INIT") return;
+				const data = decode.mock.calls.length === 1
+					? { type: "INIT_DONE", payload: { duration: 42, metadata: { title: "From tags", artist: "Artist" } } }
+					: { type: "DECODE_ERROR", error: "decode failed" };
+				this.onmessage?.(new MessageEvent("message", { data }));
+			}
+			terminate() {}
+		});
+		const { flow, state } = createHarness({
+			loadAudio: (file) => audioEngine.loadMusic(file),
+		});
+		state.document.metadata.push({ key: "musicName", value: ["Edited"] });
+		const { host: { audio }, handle } = createRealTrustedHost({
+			pluginId: "acquire-load",
+			ports: { loadAudio: (file) => flow.loadAudio(file) },
+		});
+		const source = { kind: "platform-track", platformId: "com.example.music", trackId: "01" } as const;
+		const request = { source, steps: ["fetch", "load"] } as const;
+		const previous = globalStore.get(loadedAudioAtom);
+		try {
+			audio.registerProvider({
+				providerId: "music", name: "Music",
+				supports: { platformIds: [source.platformId], quality: ["标准"] },
+				fetch: async () => ({
+					ok: true, source, providerId: "music",
+					file: { name: "song.mp3", data: new ArrayBuffer(8) },
+				}),
+			});
+			await expect(audio.acquire!(request)).resolves.toMatchObject({
+				ok: true, completedSteps: request.steps, providerId: "music", source,
+			});
+			const loaded = globalStore.get(loadedAudioAtom);
+			expect(loaded).toBe(decode.mock.calls[0][0]);
+			expect(state.document.metadata).toEqual([
+				{ key: "musicName", value: ["Edited"] },
+				{ key: "artists", value: ["Artist"] },
+			]);
+			await expect(audio.acquire!(request)).resolves.toMatchObject({
+				ok: false, failedStep: "load", completedSteps: ["fetch"],
+				error: { message: "decode failed" },
+			});
+			expect(globalStore.get(loadedAudioAtom)).toBe(loaded);
+			expect(audioEngine.musicLoaded).toBe(true);
+			expect(audioEngine.musicDuration).toBe(42);
+			expect(decode).toHaveBeenCalledTimes(2);
+		} finally {
+			handle.dispose();
+			globalStore.set(loadedAudioAtom, previous);
+			vi.restoreAllMocks();
+			vi.unstubAllGlobals();
+			vi.doUnmock("$/platform/audio/BrowserAudioRuntime");
+		}
+	});
+
 	it("imports a lyric source through its provider as one replace transaction", async () => {
 		const { scope, state, flow } = createHarness();
 		const parsed = sampleLyric();

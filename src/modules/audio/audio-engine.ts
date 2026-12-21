@@ -7,6 +7,7 @@ import {
 } from "$/modules/audio/utils/index.ts";
 import { FFmpegAudioEngine } from "$/modules/ffmpeg/index.ts";
 import type { StretchAlgorithm } from "$/modules/ffmpeg/types.ts";
+import { getErrorMessage } from "$/modules/ffmpeg/utils";
 import { browserAudioRuntime } from "$/platform/audio/BrowserAudioRuntime";
 import type { TTMLMetadata } from "$/types/ttml";
 import { createLogger } from "$/utils/logger";
@@ -17,6 +18,7 @@ export type { AudioTrackMetadata };
 
 export class AudioEngineWrapper extends EventTarget {
 	private engine: FFmpegAudioEngine;
+	private loadId = 0;
 	private _audioTrackMetadata: AudioTrackMetadata = {
 		titles: [],
 		artists: [],
@@ -108,8 +110,6 @@ export class AudioEngineWrapper extends EventTarget {
 		host.subscribeStretchAlgorithm((algorithm) => {
 			this.engine.algorithm = algorithm;
 		});
-
-		this.setupEngineListeners();
 	}
 
 	private setupEngineListeners() {
@@ -125,12 +125,6 @@ export class AudioEngineWrapper extends EventTarget {
 			this.stopTick();
 			this.emitTimeUpdate();
 			this.clearAuditionState();
-		});
-
-		this.engine.addEventListener("loadedmetadata", () => {
-			this.updateAudioTrackMetadata();
-			this.host.setDuration((this.engine.duration * 1000) | 0);
-			this.host.setEngineState(this.engine.state);
 		});
 
 		this.engine.addEventListener("timeupdate", () => {
@@ -273,15 +267,35 @@ export class AudioEngineWrapper extends EventTarget {
 
 	//#region Load
 	async loadMusic(src: File): Promise<TTMLMetadata[]> {
-		if (this.musicLoaded) {
-			this.pauseMusic();
-		}
-		this.clearAuditionState();
+		const id = ++this.loadId;
+		// loadFile resets its decoder. Keep the live session until the new one is ready.
+		const next = this.engine.createReplacement();
 		this.host.setEngineState("loading");
-
-		this.host.setLoadedAudio(src);
-		await this.engine.loadFile(src);
+		try {
+			await next.loadFile(src);
+			if (id !== this.loadId) throw new Error("Audio load superseded");
+		} catch (error) {
+			const message = getErrorMessage(error);
+			next.destroy();
+			if (id === this.loadId) {
+				this.host.setEngineState(this.engine.state);
+				this.host.setError(message);
+			}
+			throw error instanceof Error ? error : new Error(message);
+		}
+		this.pauseMusic();
+		this.clearAuditionState();
+		if (next.tempo !== this.engine.tempo) next.tempo = this.engine.tempo;
+		if (next.volume !== this.engine.volume) next.volume = this.engine.volume;
+		next.algorithm = this.engine.algorithm;
+		this.engine.destroy();
+		this.engine = next;
+		this.setupEngineListeners();
 		this.updateAudioTrackMetadata(src);
+		this.host.setError(null);
+		this.host.setLoadedAudio(src);
+		this.host.setDuration((next.duration * 1000) | 0);
+		this.host.setEngineState(next.state);
 
 		return this.mapAudioMetadataToTTML();
 	}
