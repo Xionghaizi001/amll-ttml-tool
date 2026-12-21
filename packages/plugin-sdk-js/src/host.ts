@@ -159,7 +159,7 @@ export type TrustedJsAudioQualityV0 =
 	| "无损"
 	| "Hi-Res";
 
-export type TrustedJsAudioProviderOptionV0 =
+export type TrustedJsAudioOptionV0 =
 	| {
 			id: string;
 			label: string;
@@ -173,6 +173,8 @@ export type TrustedJsAudioProviderOptionV0 =
 			defaultValue: string;
 			choices: Array<{ value: string; label: string }>;
 	  };
+
+export type TrustedJsAudioProviderOptionV0 = TrustedJsAudioOptionV0;
 
 export type TrustedJsAudioFetchErrorCategoryV0 =
 	| "unsupported-source"
@@ -257,6 +259,52 @@ export interface TrustedJsAudioProviderV0 {
 	};
 	options?: TrustedJsAudioProviderOptionV0[];
 	fetch(input: TrustedJsAudioProviderFetchInputV0): Promise<TrustedJsAudioFetchResultV0>;
+}
+
+/** Encoded audio supplied by the caller or streamed from the host session. */
+export type TrustedJsAudioProcessorInputV0 = (
+	| { kind: "file"; file: TrustedJsAudioFileV0 }
+	| {
+			kind: "host-stream";
+			name: string;
+			type?: string;
+			stream: ReadableStream<Uint8Array>;
+	  }
+) & {
+	source?: TrustedJsAudioSourceV0;
+	providerId?: string;
+	/** Resolved values keyed by declared option ID. */
+	options: Record<string, boolean | string>;
+	signal: AbortSignal;
+};
+
+export type TrustedJsAudioProcessorResultV0 =
+	| {
+			ok: true;
+			/** Complete encoded audio ready for audio.load or the next processor. */
+			file: TrustedJsAudioFileV0;
+			metadata?: Record<string, unknown>;
+	  }
+	| {
+			ok: false;
+			error: {
+				category: "unsupported-input" | "invalid-options" | "invalid-audio"
+					| "cancelled" | "processor-error";
+				message: string;
+				retryable: boolean;
+			};
+	  };
+
+export interface TrustedJsAudioProcessorV0 {
+	processorId: string;
+	name: string;
+	supports: {
+		/** Lowercase extensions without a leading dot. */
+		inputExtensions: readonly [string, ...string[]];
+		outputExtensions: readonly [string, ...string[]];
+	};
+	options?: TrustedJsAudioOptionV0[];
+	process(input: TrustedJsAudioProcessorInputV0): Promise<TrustedJsAudioProcessorResultV0>;
 }
 
 /** Validate once per request and route only by the declared source capabilities. */
