@@ -13,7 +13,7 @@ export const storeProviderClient = new StoreProviderClient(
 		id: "official",
 		name: "官方商店",
 		catalogUrl:
-			"https://api.beta.amllhub.bikonoo.com/api/v1/store/catalog.json",
+			"https://api.amllhub.bikonoo.com/api/v1/store/catalog.json",
 		official: true,
 	},
 	storage,
