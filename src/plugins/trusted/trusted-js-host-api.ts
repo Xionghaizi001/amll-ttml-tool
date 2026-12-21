@@ -28,7 +28,7 @@ import type {
 	TrustedJsModeV0,
 	TrustedJsProjectInfoV0,
 } from "@amll-ttml-tool/plugin-sdk-js";
-import { resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
+import { fetchAudioFromProvider, resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
 import type { Disposable } from "$/kernel/commands";
 import type { TTMLLyric } from "$/types/ttml";
 import type { ExtensionScope } from "$/kernel/extensions";
@@ -196,8 +196,15 @@ const fetchAudio = async (
 		if (!globalStore.get(audioProvidersAtom).some((entry) => entry.signal === registration && entry.enabled))
 			continue;
 		const signal = request.signal ? AbortSignal.any([request.signal, registration]) : registration;
+		const started = performance.now();
+		const failure = (error: Extract<TrustedJsAudioFetchResultV0, { ok: false }>["error"]) => {
+			console.debug("Audio fetch failed", {
+				providerId: id, category: error.category, elapsedMs: performance.now() - started,
+			});
+			return { ok: false as const, error: { ...error, providerId: id } };
+		};
 		try {
-			const result = await provider.fetch({
+			const result = await fetchAudioFromProvider(provider, {
 				source: { ...resolved.source },
 				quality,
 				options: resolveAudioProviderOptions(provider, request.options, prefs?.providerOptions?.[id]),
@@ -206,14 +213,14 @@ const fetchAudio = async (
 			if (signal.aborted) return cancelledAudioFetch();
 			if (result.ok) {
 				if (!isValidAudioFile(result.file))
-					return { ok: false, error: { category: "invalid-audio", message: "provider returned an invalid audio file", providerId: id, retryable: false } };
+					return failure({ category: "invalid-audio", message: "provider returned an invalid audio file", retryable: false });
 				return { ...result, source: resolved.source, providerId: id };
 			}
-			last = { ok: false, error: { ...result.error, providerId: id } };
-			if (!result.error.retryable || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return last;
-		} catch (error) {
+			last = failure(result.error);
+			if (result.error.retryable !== true || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return last;
+		} catch {
 			if (signal.aborted) return cancelledAudioFetch();
-			return { ok: false, error: { category: "provider-error", message: error instanceof Error ? error.message : String(error), providerId: id, retryable: false } };
+			return failure({ category: "provider-error", message: "audio provider failed", retryable: false });
 		}
 	}
 	return last ?? { ok: false, error: { category: "unavailable", message: "audio providers unavailable", retryable: true } };

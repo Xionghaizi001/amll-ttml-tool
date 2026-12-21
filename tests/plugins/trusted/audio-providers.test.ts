@@ -142,6 +142,59 @@ it("resolves quality and declared options independently for each attempt", async
 	}
 });
 
+it("cancels acquisition even if the provider ignores the signal", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "cancel" });
+	try {
+		const controller = new AbortController();
+		const hanging = vi.fn<TrustedJsAudioProviderV0["fetch"]>(() => new Promise(() => {}));
+		const fallback = vi.fn(provider("b").fetch);
+		audio.registerProvider({ ...provider("a"), fetch: hanging });
+		audio.registerProvider({ ...provider("b"), fetch: fallback });
+		const load = vi.spyOn(audio, "load");
+		const pending = audio.acquire!({ source, signal: controller.signal, steps: ["fetch", "load"] });
+		controller.abort();
+		expect(hanging.mock.calls[0][0].signal.aborted).toBe(true);
+		await expect(pending).resolves.toMatchObject({
+			failedStep: "fetch", error: { category: "cancelled", retryable: false },
+		});
+		expect(fallback).not.toHaveBeenCalled();
+		expect(load).not.toHaveBeenCalled();
+	} finally {
+		handle.dispose();
+	}
+});
+
+it("respects explicit selection and stops fallback at the first terminal failure", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "fallback" });
+	try {
+		const first = vi.fn<TrustedJsAudioProviderV0["fetch"]>().mockResolvedValue({
+			ok: false, error: { category: "network", retryable: true, message: "offline" },
+		});
+		const second = vi.fn<TrustedJsAudioProviderV0["fetch"]>().mockResolvedValue({
+			ok: false, error: { category: "not-found", retryable: true, message: "missing" },
+		});
+		const third = vi.fn(provider("c").fetch);
+		audio.registerProvider({ ...provider("a"), fetch: first });
+		audio.registerProvider({ ...provider("b"), fetch: second });
+		audio.registerProvider({ ...provider("c"), fetch: third });
+		await expect(audio.acquire!({ source, providerId: "a" })).resolves.toMatchObject({
+			error: { category: "network", providerId: "a" },
+		});
+		expect(second).not.toHaveBeenCalled();
+		await expect(audio.acquire!({ source })).resolves.toMatchObject({
+			error: { category: "not-found", providerId: "b" },
+		});
+		expect(second).toHaveBeenCalledOnce();
+		first.mockRejectedValueOnce(new Error("https://example.org/?token=secret"));
+		const thrown = await audio.fetch({ source });
+		expect(thrown).toMatchObject({ error: { category: "provider-error", retryable: false } });
+		expect(JSON.stringify(thrown)).not.toContain("secret");
+		expect(third).not.toHaveBeenCalled();
+	} finally {
+		handle.dispose();
+	}
+});
+
 it("skips replaced fallback registrations and cancels active work on unload", async () => {
 	const owner = createRealTrustedHost({ pluginId: "owner" });
 	const caller = createRealTrustedHost({ pluginId: "caller" });

@@ -294,6 +294,27 @@ export function resolveAudioSource(input: TrustedJsAudioSourceV0) {
 	}
 }
 
+/** Stop waiting on cancellation even when a provider cannot interrupt its work. */
+export async function fetchAudioFromProvider(
+	provider: TrustedJsAudioProviderV0,
+	input: TrustedJsAudioProviderFetchInputV0,
+): Promise<TrustedJsAudioFetchResultV0> {
+	const { signal } = input;
+	const cancelled: TrustedJsAudioFetchResultV0 = {
+		ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false },
+	};
+	if (signal.aborted) return cancelled;
+	const abort = Promise.withResolvers<TrustedJsAudioFetchResultV0>();
+	const onAbort = () => abort.resolve(cancelled);
+	signal.addEventListener("abort", onAbort, { once: true });
+	try {
+		const result = await Promise.race([provider.fetch(input), abort.promise]);
+		return signal.aborted ? cancelled : result;
+	} finally {
+		signal.removeEventListener("abort", onAbort);
+	}
+}
+
 export function resolveAudioProviderOptions(
 	provider: TrustedJsAudioProviderV0,
 	overrides?: TrustedJsAudioFetchRequestV0["options"],

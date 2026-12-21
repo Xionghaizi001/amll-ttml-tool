@@ -43,7 +43,7 @@ import type {
 	TrustedJsProjectInfoV0,
 	TrustedJsTrustedViewV0,
 } from "../host";
-import { resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "../host";
+import { fetchAudioFromProvider, resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "../host";
 
 export interface MockTrustedJsHostOptions {
 	audioQuality?: import("../host").TrustedJsAudioQualityV0;
@@ -380,22 +380,26 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 			);
 			if (!resolved || !matching?.length) return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
 			const providers = matching.filter(p => quality === undefined || p.supports.quality.includes(quality))
-				.sort((a, b) => a.providerId.localeCompare(b.providerId));
+				.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.providerId < b.providerId ? -1 : 1));
 			if (!providers.length) return { ok: false, error: { category: "unavailable", message: `No matching audio provider supports quality: ${quality}`, providerId: request.providerId, retryable: false } };
 			const signal = request.signal ?? new AbortController().signal;
 			let last: TrustedJsAudioFetchResultV0 | undefined;
 			for (const provider of providers) {
 				if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
 				try {
-					const result = await provider.fetch({
+					const result = await fetchAudioFromProvider(provider, {
 						source: { ...resolved.source }, quality, signal,
 						options: resolveAudioProviderOptions(provider, request.options, this.options.audioProviderOptions?.[provider.providerId]),
 					});
 					if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
 					if (result.ok) return { ...result, source: resolved.source, providerId: provider.providerId };
-					if (!result.error.retryable || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return result;
-					last = result;
-				} catch (error) { last = { ok: false, error: { category: "provider-error", message: String(error instanceof Error ? error.message : error), providerId: provider.providerId, retryable: false } }; }
+					const normalized = { ok: false as const, error: { ...result.error, providerId: provider.providerId } };
+					if (result.error.retryable !== true || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return normalized;
+					last = normalized;
+				} catch (error) {
+					if (signal.aborted) return { ok: false, error: { category: "cancelled", message: "audio fetch cancelled", retryable: false } };
+					return { ok: false, error: { category: "provider-error", message: "audio provider failed", providerId: provider.providerId, retryable: false } };
+				}
 			}
 			return last ?? { ok: false, error: { category: "unavailable", message: "audio providers unavailable", retryable: true } };
 		},
