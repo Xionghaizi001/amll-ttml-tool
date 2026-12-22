@@ -217,20 +217,30 @@ export interface TrustedJsAudioFetchRequestV0 {
 
 export interface TrustedJsAudioAcquireRequestV0 extends TrustedJsAudioFetchRequestV0 {
 	/** Defaults to fetch only. Loading always requires an explicit step. */
-	steps?: readonly ["fetch"] | readonly ["fetch", "load"];
+	steps?: readonly ["fetch"] | readonly ["fetch", "load"]
+		| readonly ["fetch", "process"] | readonly ["fetch", "process", "load"];
+	/** Ordered processor IDs for the explicit process step. Omit for host defaults, [] to bypass. */
+	route?: readonly string[];
 }
+
+type AudioAcquiredSteps = ["fetch", ...{ processorId: string }[]];
 
 export type TrustedJsAudioAcquireResultV0 =
 	| (Extract<TrustedJsAudioFetchResultV0, { ok: true }> & {
-			completedSteps: ["fetch"] | ["fetch", "load"];
+			completedSteps: AudioAcquiredSteps | [...AudioAcquiredSteps, "load"];
 	  })
 	| (Extract<TrustedJsAudioFetchResultV0, { ok: false }> & {
 			failedStep: "fetch";
 			completedSteps: [];
 	  })
+	| (Extract<TrustedJsAudioProcessorResultV0, { ok: false }> & {
+			failedStep: "process";
+			processorId: string;
+			completedSteps: AudioAcquiredSteps;
+	  })
 	| (Extract<HostResult<null>, { ok: false }> & {
 			failedStep: "load";
-			completedSteps: ["fetch"];
+			completedSteps: AudioAcquiredSteps;
 	  })
 	| {
 			ok: false;
@@ -389,7 +399,7 @@ export async function fetchAudioFromProvider(
 }
 
 export function resolveAudioProviderOptions(
-	provider: TrustedJsAudioProviderV0,
+	provider: Pick<TrustedJsAudioProviderV0, "options">,
 	overrides?: TrustedJsAudioFetchRequestV0["options"],
 	saved?: TrustedJsAudioFetchRequestV0["options"],
 ): TrustedJsAudioProviderFetchInputV0["options"] {

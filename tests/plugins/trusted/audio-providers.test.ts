@@ -1,6 +1,7 @@
 import type { TrustedJsAudioProviderV0 } from "@amll-ttml-tool/plugin-sdk-js";
 import { expect, it, vi } from "vitest";
 import { audioProviderPreferencesAtom } from "$/plugins/trusted/audio-providers";
+import { defaultAudioRouteAtom } from "$/plugins/trusted/audio-processors";
 import { globalStore } from "$/states/store";
 import { createRealTrustedHost } from "./real-host-fixture";
 
@@ -51,6 +52,66 @@ it("routes canonical platform tracks and HTTPS links only to declared providers"
 		}
 		expect(tracks).toHaveBeenCalledOnce();
 		expect(links).toHaveBeenCalledOnce();
+	} finally {
+		handle.dispose();
+	}
+});
+
+it("uses the default route only for explicit processing and isolates per-request overrides", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "routes" });
+	const previous = globalStore.get(defaultAudioRouteAtom);
+	const steps = ["fetch", "process", "load"] as const;
+	try {
+		audio.registerProvider(provider("a"));
+		const load = vi.spyOn(audio, "load").mockResolvedValue({ ok: true, value: null });
+		for (const id of ["one", "two"]) {
+			audio.registerProcessor({
+				processorId: id, name: id,
+				supports: { inputExtensions: ["mp3"], outputExtensions: ["mp3"] },
+				async process(input) {
+					if (input.kind !== "file") throw new Error("expected file");
+					return { ok: true, file: { ...input.file, name: id + "-" + input.file.name } };
+				},
+			});
+		}
+		globalStore.set(defaultAudioRouteAtom, ["one", "two"]);
+		await expect(audio.acquire!({ source, steps, route: ["two"] })).resolves.toMatchObject({
+			ok: true, file: { name: "two-audio.mp3" },
+		});
+		await expect(audio.acquire!({ source, steps })).resolves.toMatchObject({
+			ok: true, completedSteps: ["fetch", { processorId: "one" }, { processorId: "two" }, "load"],
+		});
+		expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ name: "two-one-audio.mp3" }));
+		await expect(audio.acquire!({ source, steps, route: [] })).resolves.toMatchObject({
+			ok: true, completedSteps: ["fetch", "load"],
+		});
+		await expect(audio.acquire!({ source })).resolves.toMatchObject({ completedSteps: ["fetch"] });
+		await expect(audio.acquire!({ source, steps, route: ["missing"] })).resolves.toMatchObject({
+			ok: false, failedStep: "process", processorId: "missing",
+		});
+		expect(load).toHaveBeenCalledTimes(3);
+	} finally {
+		globalStore.set(defaultAudioRouteAtom, previous);
+		handle.dispose();
+	}
+});
+
+it("cancels processing on registration disposal before loading", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "cancel-route" });
+	try {
+		audio.registerProvider(provider("a"));
+		const load = vi.spyOn(audio, "load");
+		const registration = audio.registerProcessor({
+			processorId: "stop", name: "Stop",
+			supports: { inputExtensions: ["mp3"], outputExtensions: ["mp3"] },
+			process() {
+				registration.dispose();
+				return new Promise(() => {});
+			},
+		});
+		await expect(audio.acquire!({ source, steps: ["fetch", "process", "load"], route: ["stop"] }))
+			.resolves.toMatchObject({ failedStep: "process", error: { category: "cancelled" } });
+		expect(load).not.toHaveBeenCalled();
 	} finally {
 		handle.dispose();
 	}

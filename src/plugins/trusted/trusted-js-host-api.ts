@@ -1,5 +1,5 @@
 import { globalStore } from "$/states/store";
-import { registerAudioProcessor } from "./audio-processors";
+import { audioProcessorsAtom, defaultAudioRouteAtom, registerAudioProcessor, runAudioProcessor } from "./audio-processors";
 import { audioProviderPreferencesAtom, audioProvidersAtom, registerAudioProvider } from "./audio-providers";
 import type {
 	Capability,
@@ -433,26 +433,48 @@ export const createTrustedJsHost = (
 			},
 			acquire: async (request) => {
 				const steps = request?.steps === undefined ? ["fetch"] : request.steps;
+				const process = steps?.[1] === "process";
+				const shouldLoad = Array.isArray(steps) && steps.at(-1) === "load";
+				const route = request?.route === undefined && process
+					? globalStore.get(defaultAudioRouteAtom) : request?.route;
 				if (!Array.isArray(steps) || steps[0] !== "fetch" ||
-					(steps.length !== 1 && !(steps.length === 2 && steps[1] === "load")))
+					steps.length !== 1 + Number(process) + Number(shouldLoad) ||
+					(!process && route !== undefined) ||
+					(process && (!Array.isArray(route) || [...route].some(id => typeof id !== "string" || !id.trim()))))
 					return {
 						ok: false, failedStep: "steps", completedSteps: [],
-						error: { code: "invalid-params", message: "Expected fetch followed by optional load" },
+						error: { code: "invalid-params", message: "Expected fetch, optional process with route, and optional load" },
 					};
-				const shouldLoad = steps.length === 2;
+				const registrations = globalStore.get(audioProcessorsAtom);
+				const plan = route?.map(id => ({ id, entry: registrations.find(item => item.id === id) })) ?? [];
+				const signal = request?.signal ? AbortSignal.any([request.signal, lifecycle.signal]) : lifecycle.signal;
 				const fetched = await host.audio.fetch(request);
 				if (!fetched.ok)
 					return { ...fetched, failedStep: "fetch", completedSteps: [] };
-				if (!shouldLoad) return { ...fetched, completedSteps: ["fetch"] };
-				if (request.signal?.aborted || lifecycle.signal.aborted)
+				const completedSteps: ["fetch", ...{ processorId: string }[]] = ["fetch"];
+				let file = fetched.file;
+				for (const { id: processorId, entry } of plan) {
+					const result = await runAudioProcessor(entry, { ...fetched, file }, signal);
+					if (!result.ok)
+						return { ...result, failedStep: "process", processorId, completedSteps };
+					if (!isValidAudioFile(result.file))
+						return {
+							ok: false, failedStep: "process", processorId, completedSteps,
+							error: { category: "invalid-audio", message: "Invalid processor output", retryable: false },
+						};
+					file = result.file;
+					completedSteps.push({ processorId });
+				}
+				if (!shouldLoad) return { ...fetched, file, completedSteps };
+				if (signal.aborted)
 					return {
-						ok: false, failedStep: "load", completedSteps: ["fetch"],
+						ok: false, failedStep: "load", completedSteps,
 						error: { code: "cancelled", message: "audio acquisition cancelled before load" },
 					};
-				const loaded = await host.audio.load(fetched.file);
+				const loaded = await host.audio.load(file);
 				if (!loaded.ok)
-					return { ...loaded, failedStep: "load", completedSteps: ["fetch"] };
-				return { ...fetched, completedSteps: ["fetch", "load"] };
+					return { ...loaded, failedStep: "load", completedSteps };
+				return { ...fetched, file, completedSteps: [...completedSteps, "load"] };
 			},
 			load: async (file) => {
 				const cancelled = {
