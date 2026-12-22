@@ -50,7 +50,13 @@ export async function runAudioProcessor(
 			options: resolveAudioProviderOptions(processor), signal,
 		}), abort.promise]);
 		if (signal.aborted) return cancelled;
-		if (result.ok === false && result.error) return result;
+		if (result.ok === false) {
+			const { category, message, retryable } = result.error;
+			if (!["unsupported-input", "invalid-options", "invalid-audio", "cancelled", "processor-error"].includes(category) ||
+				typeof message !== "string" || typeof retryable !== "boolean")
+				return failure("processor-error", "Invalid processor error");
+			return { ok: false, error: { category, message, retryable } };
+		}
 		if (result.ok !== true || typeof result.file?.name !== "string" ||
 			!processor.supports.outputExtensions.includes(getFileExtension(result.file.name)))
 			return failure("invalid-audio", "Invalid processor output format");

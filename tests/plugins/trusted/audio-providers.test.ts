@@ -96,6 +96,37 @@ it("uses the default route only for explicit processing and isolates per-request
 	}
 });
 
+it("stops at the first processor failure without exposing intermediate files", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "route-failure" });
+	try {
+		audio.registerProvider(provider("a"));
+		const load = vi.spyOn(audio, "load");
+		const file = { name: "intermediate.mp3", data: new ArrayBuffer(2) };
+		const error = { category: "processor-error", message: "failed", retryable: true } as const;
+		const supports = { inputExtensions: ["mp3"], outputExtensions: ["mp3"] } as const;
+		const first = vi.fn(async () => ({ ok: true as const, file, metadata: { private: true } }));
+		audio.registerProcessor({ processorId: "first", name: "First", supports, process: first });
+		audio.registerProcessor({
+			processorId: "fail", name: "Fail", supports,
+			async process(input) {
+				expect(input).toMatchObject({ file, source, providerId: "a" });
+				expect(input).not.toHaveProperty("metadata");
+				return { ok: false, error: { ...error, file }, file };
+			},
+		});
+		await expect(audio.acquire!({
+			source, steps: ["fetch", "process", "load"], route: ["first", "fail", "first"],
+		})).resolves.toEqual({
+			ok: false, failedStep: "process", processorId: "fail", error,
+			completedSteps: ["fetch", { processorId: "first" }],
+		});
+		expect(first).toHaveBeenCalledOnce();
+		expect(load).not.toHaveBeenCalled();
+	} finally {
+		handle.dispose();
+	}
+});
+
 it("cancels processing on registration disposal before loading", async () => {
 	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "cancel-route" });
 	try {
