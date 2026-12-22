@@ -307,6 +307,31 @@ export interface TrustedJsAudioProcessorV0 {
 	process(input: TrustedJsAudioProcessorInputV0): Promise<TrustedJsAudioProcessorResultV0>;
 }
 
+export function validateAudioProcessor(processor: TrustedJsAudioProcessorV0): void {
+	const hasText = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+	const validExtensions = (values: unknown) =>
+		Array.isArray(values) && values.length > 0 &&
+		values.every((value) => typeof value === "string" && /^[a-z0-9]+$/.test(value));
+	if (!hasText(processor?.processorId) || !hasText(processor.name) ||
+		!validExtensions(processor.supports?.inputExtensions) ||
+		!validExtensions(processor.supports?.outputExtensions) ||
+		typeof processor.process !== "function" ||
+		(processor.options !== undefined && !Array.isArray(processor.options)))
+		throw new Error("Invalid audio processor declaration");
+
+	const ids = new Set<string>();
+	for (const option of processor.options ?? []) {
+		if (!hasText(option?.id) || ids.has(option.id) || !hasText(option.label))
+			throw new Error("Invalid or duplicate audio processor option");
+		ids.add(option.id);
+		if (option.type === "boolean" && typeof option.defaultValue === "boolean") continue;
+		if (option.type === "select" && Array.isArray(option.choices) &&
+			option.choices.every((choice) => typeof choice?.value === "string" && hasText(choice.label)) &&
+			option.choices.some((choice) => choice.value === option.defaultValue)) continue;
+		throw new Error(`Invalid audio processor option: ${option.id}`);
+	}
+}
+
 /** Validate once per request and route only by the declared source capabilities. */
 export function resolveAudioSource(input: TrustedJsAudioSourceV0) {
 	if (input?.kind === "platform-track") {
@@ -384,6 +409,8 @@ export interface TrustedJsAudioV0 {
 	onChanged(listener: (state: TrustedJsAudioStateV0) => void): DisposableV0;
 	/** Register a source provider until the returned handle is disposed. */
 	registerProvider(provider: TrustedJsAudioProviderV0): DisposableV0;
+	/** Register without running. Disposed on handle release or plugin unload. */
+	registerProcessor(processor: TrustedJsAudioProcessorV0): DisposableV0;
 	/** Fetch audio through the host's provider selection and fallback policy. */
 	fetch(request: TrustedJsAudioFetchRequestV0): Promise<TrustedJsAudioFetchResultV0>;
 	acquire?(request: TrustedJsAudioAcquireRequestV0): Promise<TrustedJsAudioAcquireResultV0>;

@@ -1,4 +1,5 @@
 import { globalStore } from "$/states/store";
+import { registerAudioProcessor } from "./audio-processors";
 import { audioProviderPreferencesAtom, audioProvidersAtom, registerAudioProvider } from "./audio-providers";
 import type {
 	Capability,
@@ -416,6 +417,10 @@ export const createTrustedJsHost = (
 			registerProvider: (provider) => {
 				assertActive();
 				return track(registerAudioProvider(pluginId, provider));
+			},
+			registerProcessor: (processor) => {
+				assertActive();
+				return track(registerAudioProcessor(pluginId, processor));
 			},
 			fetch: async (request) => {
 				assertActive();

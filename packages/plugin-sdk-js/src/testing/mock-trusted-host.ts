@@ -32,6 +32,7 @@ import type {
 	DocumentChangedEventV0,
 	TrustedJsApplyEditOptionsV0,
 	TrustedJsAudioFileV0,
+	TrustedJsAudioProcessorV0,
 	TrustedJsAudioProviderV0,
 	TrustedJsAudioFetchResultV0,
 	TrustedJsCommandRegistrationV0,
@@ -43,7 +44,7 @@ import type {
 	TrustedJsProjectInfoV0,
 	TrustedJsTrustedViewV0,
 } from "../host";
-import { fetchAudioFromProvider, resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "../host";
+import { fetchAudioFromProvider, resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION, validateAudioProcessor } from "../host";
 
 export interface MockTrustedJsHostOptions {
 	audioQuality?: import("../host").TrustedJsAudioQualityV0;
@@ -235,6 +236,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	private localeState: string;
 	private readonly localeListeners = new Set<(locale: string) => void>();
 	private readonly audioProviders = new Map<string, TrustedJsAudioProviderV0>();
+	private readonly audioProcessors = new Map<string, { processor: TrustedJsAudioProcessorV0 }>();
 	private idSequence = 0;
 
 	constructor(private readonly options: MockTrustedJsHostOptions) {
@@ -360,6 +362,18 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	}
 	readonly audio: TrustedJsHostV0["audio"] = {
 		getState: () => clone(this.audioState),
+		registerProcessor: (processor) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			validateAudioProcessor(processor);
+			const id = processor.processorId;
+			if (this.audioProcessors.has(id))
+				throw new Error(`Audio processor already registered: ${id}`);
+			const entry = { processor };
+			this.audioProcessors.set(id, entry);
+			return { dispose: () => {
+				if (this.audioProcessors.get(id) === entry) this.audioProcessors.delete(id);
+			} };
+		},
 		registerProvider: (provider) => {
 			if (this.disposed) throw new Error("Plugin host is disposed");
 			if (!provider?.providerId || !provider.name || !provider.supports?.quality?.length || typeof provider.fetch !== "function")
@@ -1023,6 +1037,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 		this.localeListeners.clear();
 		this.audioListeners.clear();
 		this.audioProviders.clear();
+		this.audioProcessors.clear();
 		this.bpmListeners.clear();
 		this.tapListener = undefined;
 	}
