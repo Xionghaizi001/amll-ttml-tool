@@ -1,5 +1,5 @@
 import { globalStore } from "$/states/store";
-import { audioProcessorsAtom, defaultAudioRouteAtom, registerAudioProcessor, runAudioProcessor } from "./audio-processors";
+import { planAudioRoute, processAudioFile, processProviderAudioAtom, defaultAudioRouteAtom, registerAudioProcessor, runAudioProcessor } from "./audio-processors";
 import { audioProviderPreferencesAtom, audioProvidersAtom, registerAudioProvider } from "./audio-providers";
 import type {
 	Capability,
@@ -39,8 +39,8 @@ import {
 	type PluginDocumentGateway,
 	toPluginDocument,
 } from "$/plugins/adapters/plugin-document";
-import { getFileExtension } from "$/application/lyrics";
-import { isAudioFileExtension } from "$/plugins/adapters/lyric-file-flow";
+
+import { isValidAudioFile } from "$/plugins/adapters/audio-file";
 import type { PluginNetworkPort } from "$/plugins/adapters/plugin-network";
 import {
 	createTrustedJsFiles,
@@ -161,12 +161,6 @@ export interface TrustedJsHostPorts {
 	/** Unique seed for ids of inserted lines/words; injectable for tests. */
 	createEditSeed?(pluginId: string): string;
 }
-
-const isValidAudioFile = (file: TrustedJsAudioFileV0) =>
-	typeof file?.name === "string" &&
-	isAudioFileExtension(getFileExtension(file.name)) &&
-	file.data instanceof ArrayBuffer && file.data.byteLength > 0 &&
-	(file.type === undefined || typeof file.type === "string");
 
 const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
 	ok: false,
@@ -307,6 +301,8 @@ export const createTrustedJsHost = (
 		if (pluginId !== "builtin.notification-center") throw new Error("Notification delivery is reserved for builtin.notification-center");
 	};
 	const editor = ports.createEditor(pluginId, lifecycle.signal);
+	// A caller may load the result of an explicit route in a separate call.
+	const routedFiles = new WeakSet<TrustedJsAudioFileV0>();
 	const host: TrustedJsHostV0 = {
 		sdkVersion: TRUSTED_JS_SDK_VERSION,
 		segmentation: {
@@ -435,18 +431,18 @@ export const createTrustedJsHost = (
 				const steps = request?.steps === undefined ? ["fetch"] : request.steps;
 				const process = steps?.[1] === "process";
 				const shouldLoad = Array.isArray(steps) && steps.at(-1) === "load";
-				const route = request?.route === undefined && process
-					? globalStore.get(defaultAudioRouteAtom) : request?.route;
+				const route = request?.route === undefined && (process || shouldLoad)
+					? globalStore.get(processProviderAudioAtom) ? globalStore.get(defaultAudioRouteAtom) : []
+					: request?.route;
 				if (!Array.isArray(steps) || steps[0] !== "fetch" ||
 					steps.length !== 1 + Number(process) + Number(shouldLoad) ||
-					(!process && route !== undefined) ||
-					(process && (!Array.isArray(route) || [...route].some(id => typeof id !== "string" || !id.trim()))))
+					(!process && request?.route !== undefined) ||
+					((process || shouldLoad) && (!Array.isArray(route) || [...route].some(id => typeof id !== "string" || !id.trim()))))
 					return {
 						ok: false, failedStep: "steps", completedSteps: [],
 						error: { code: "invalid-params", message: "Expected fetch, optional process with route, and optional load" },
 					};
-				const registrations = globalStore.get(audioProcessorsAtom);
-				const plan = route?.map(id => ({ id, entry: registrations.find(item => item.id === id) })) ?? [];
+				const plan = planAudioRoute(route ?? []);
 				const signal = request?.signal ? AbortSignal.any([request.signal, lifecycle.signal]) : lifecycle.signal;
 				const fetched = await host.audio.fetch(request);
 				if (!fetched.ok)
@@ -457,13 +453,13 @@ export const createTrustedJsHost = (
 					const result = await runAudioProcessor(entry, { ...fetched, file }, signal);
 					if (!result.ok)
 						return { ...result, failedStep: "process", processorId, completedSteps };
-					if (!isValidAudioFile(result.file))
-						return {
-							ok: false, failedStep: "process", processorId, completedSteps,
-							error: { category: "invalid-audio", message: "Invalid processor output", retryable: false },
-						};
 					file = result.file;
 					completedSteps.push({ processorId });
+				}
+				if (process || shouldLoad) {
+					// Providers may reuse their file object across requests.
+					file = { ...file };
+					routedFiles.add(file);
 				}
 				if (!shouldLoad) return { ...fetched, file, completedSteps };
 				if (signal.aborted)
@@ -495,6 +491,11 @@ export const createTrustedJsHost = (
 						},
 					};
 				try {
+					if (!routedFiles.has(file) && globalStore.get(processProviderAudioAtom)) {
+						const route = globalStore.get(defaultAudioRouteAtom);
+						if (route.length) file = await processAudioFile(file, route, lifecycle.signal);
+					}
+					if (lifecycle.signal.aborted) return cancelled;
 					await ports.loadAudio(
 						new File([file.data.slice(0)], file.name, {
 							type: file.type || "",

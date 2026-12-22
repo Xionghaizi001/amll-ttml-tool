@@ -1,3 +1,6 @@
+import { isAudioFileExtension } from "./audio-file";
+import { defaultAudioRouteAtom, processAudioFile } from "../trusted/audio-processors";
+import { globalStore } from "$/states/store";
 import {
 	getExportedContentIssues,
 	getExportFileName,
@@ -30,51 +33,7 @@ import type { TTMLLyric, TTMLMetadata } from "$/types/ttml";
  * 不允许绕过文档事务服务。
  */
 
-const AUDIO_EXTENSIONS = new Set([
-	"flac",
-	"wav",
-	"m4a",
-	"alac",
-	"ape",
-	"mac",
-	"wv",
-	"tta",
-	"tak",
-	"aiff",
-	"aif",
-	"aifc",
-	"mp3",
-	"aac",
-	"mp4",
-	"ogg",
-	"oga",
-	"opus",
-	"wma",
-	"asf",
-	"mpc",
-	"mpp",
-	"mp+",
-	"dsf",
-	"ac3",
-	"eac3",
-	"dts",
-	"dtshd",
-	"thd",
-	"mlp",
-	"mka",
-	"amr",
-	"rm",
-	"ra",
-	"au",
-	"snd",
-	"caf",
-	"w64",
-	"iff",
-	"8svx",
-]);
-
-export const isAudioFileExtension = (extension: string): boolean =>
-	AUDIO_EXTENSIONS.has(extension.toLowerCase());
+export { isAudioFileExtension };
 
 export interface LyricFileFlowDocumentPort {
 	getRevision(): number;
@@ -521,12 +480,21 @@ export class LyricFileFlow {
 	}
 
 	private loadAudioFile(file: File): void {
-		void this.loadAudio(file).catch((error) => {
+		void this.loadOpenedAudio(file).catch((error) => {
 			this.ports.logError(
 				`Failed to load audio or extract metadata: ${file.name}`,
 				error,
 			);
 		});
+	}
+
+	private async loadOpenedAudio(file: File): Promise<void> {
+		const route = globalStore.get(defaultAudioRouteAtom);
+		if (!route.length) return this.loadAudio(file);
+		const output = await processAudioFile({
+			name: file.name, type: file.type, data: await file.arrayBuffer(),
+		}, route, new AbortController().signal);
+		await this.loadAudio(new File([output.data], output.name, { type: output.type }));
 	}
 
 	/** 装载音频并合并其标签元数据；解码失败时 reject（插件 `audio.load` 使用）。 */

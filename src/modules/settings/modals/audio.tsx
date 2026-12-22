@@ -1,7 +1,5 @@
 import {
 	Add20Regular,
-	ArrowSwap20Regular,
-	Globe20Regular,
 	FolderOpen20Regular,
 	MusicNote220Regular,
 	Options20Regular,
@@ -30,6 +28,7 @@ import { resolveAudioProviderOptions } from "@amll-ttml-tool/plugin-sdk-js";
 import {
 	audioProcessorsAtom,
 	defaultAudioRouteAtom,
+	processProviderAudioAtom,
 } from "$/plugins/trusted/audio-processors";
 import {
 	audioProviderPreferencesAtom,
@@ -153,12 +152,9 @@ export function SettingsAudioTab({ openLibrary }: { openLibrary: () => void }) {
 
 function DefaultRouteSettings() {
 	const { t } = useTranslation();
-	const providers = useAtomValue(audioProvidersAtom);
-	const [{ preferred }, setPrefs] = useAtom(audioProviderPreferencesAtom);
-	const source = providers.find((item) => item.id === preferred);
-	const openFile = t("settings.audio.openFile", "打开文件");
-	const replaceLabel = t("settings.audio.replaceSource", "替换音频来源");
-	const sourceIcon = preferred ? Globe20Regular : FolderOpen20Regular;
+	const [includeProviders, setIncludeProviders] = useAtom(
+		processProviderAudioAtom,
+	);
 	const processors = useAtomValue(audioProcessorsAtom);
 	const [route, setRoute] = useAtom(defaultAudioRouteAtom);
 	const [menu, setMenu] = useState<number | null>(null);
@@ -214,13 +210,11 @@ function DefaultRouteSettings() {
 						id !== null
 							? Options20Regular
 							: index === 0
-								? sourceIcon
+								? FolderOpen20Regular
 								: MusicNote220Regular;
 					const name =
 						id === null
-							? index === 0
-								? (source?.provider.name ?? preferred ?? openFile)
-								: t("settings.audio.loadAudio", "加载音频")
+							? t("settings.audio.loadAudio", "加载音频")
 							: (entry?.processor.name ?? id);
 					return (
 						<li
@@ -232,58 +226,43 @@ function DefaultRouteSettings() {
 								{index + 1}
 							</Text>
 							<StepIcon aria-hidden className={styles.settingsRowIcon} />
-							<Text truncate style={{ flex: 1 }}>
-								{name}
-							</Text>
+							{index === 0 ? (
+								<Flex style={{ flex: 1, minWidth: 0 }}>
+									<Select.Root
+										value={includeProviders ? "all" : "local"}
+										onValueChange={(value) =>
+											setIncludeProviders(value === "all")
+										}
+									>
+										<Select.Trigger
+											aria-label={t(
+												"settings.audio.processingScope",
+												"音频处理范围",
+											)}
+											style={{ maxWidth: "100%" }}
+										/>
+										<Select.Content>
+											<Select.Item value="all">
+												{t(
+													"settings.audio.openFileOrProvider",
+													"打开文件或从提供者获取文件",
+												)}
+											</Select.Item>
+											<Select.Item value="local">
+												{t("settings.audio.openFile", "打开文件")}
+											</Select.Item>
+										</Select.Content>
+									</Select.Root>
+								</Flex>
+							) : (
+								<Text truncate style={{ flex: 1 }}>
+									{name}
+								</Text>
+							)}
 							{id !== null && !entry && (
 								<Text color="amber" size="1">
 									{t("settings.audio.processorUnavailable", "处理器不可用")}
 								</Text>
-							)}
-							{index === 0 && (
-								<>
-									{preferred && !source?.enabled && (
-										<Text color="amber" size="1">
-											{t("settings.audio.sourceUnavailable", "音频来源不可用")}
-										</Text>
-									)}
-									<DropdownMenu.Root>
-										<DropdownMenu.Trigger>
-											<IconButton
-												variant="ghost"
-												color="gray"
-												aria-label={replaceLabel}
-												title={replaceLabel}
-											>
-												<ArrowSwap20Regular />
-											</IconButton>
-										</DropdownMenu.Trigger>
-										<DropdownMenu.Content align="end">
-											<DropdownMenu.RadioGroup
-												value={preferred ?? ""}
-												onValueChange={(value) =>
-													setPrefs((prev) => ({
-														...prev,
-														preferred: value || undefined,
-													}))
-												}
-											>
-												<DropdownMenu.RadioItem value="">
-													{openFile}
-												</DropdownMenu.RadioItem>
-												{providers.map(({ id, provider, enabled }) => (
-													<DropdownMenu.RadioItem
-														key={id}
-														value={id}
-														disabled={!enabled}
-													>
-														{provider.name}
-													</DropdownMenu.RadioItem>
-												))}
-											</DropdownMenu.RadioGroup>
-										</DropdownMenu.Content>
-									</DropdownMenu.Root>
-								</>
 							)}
 							{id === null ? (
 								<Navigation20Regular

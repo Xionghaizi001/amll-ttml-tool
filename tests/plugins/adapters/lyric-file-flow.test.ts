@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createRealTrustedHost } from "../trusted/real-host-fixture";
 import { loadedAudioAtom } from "$/modules/audio/states";
 import { globalStore } from "$/states/store";
+import { defaultAudioRouteAtom, processProviderAudioAtom } from "$/plugins/trusted/audio-processors";
 import { CommandRegistry } from "$/kernel/commands";
 import { ExtensionRegistry, type ExtensionScope } from "$/kernel/extensions";
 import { LyricFormatHandledError } from "$/kernel/formats";
@@ -111,6 +112,53 @@ const createHarness = (options: HarnessOptions = {}) => {
 };
 
 describe("LyricFileFlow", () => {
+	it("applies the default route to drops and picks, and optionally to plugin loads", async () => {
+		const loadAudio = vi.fn(async (_file: File) => []);
+		const local = new File(["input"], "local.mp3");
+		const { flow } = createHarness({
+			loadAudio,
+			pickFile: async () => ({ name: local.name, asFile: async () => local, text: () => local.text() }),
+		});
+		const { host: { audio }, handle } = createRealTrustedHost({
+			pluginId: "scope", ports: { loadAudio: (file) => flow.loadAudio(file) },
+		});
+		const previous = globalStore.get(defaultAudioRouteAtom);
+		const include = globalStore.get(processProviderAudioAtom);
+		try {
+			const file = { name: "plugin.mp3", data: new ArrayBuffer(2) };
+			audio.registerProcessor({
+				processorId: "convert", name: "Convert",
+				supports: { inputExtensions: ["mp3"], outputExtensions: ["wav"] },
+				async process() { return { ok: true, file: { ...file, name: "converted.wav" } }; },
+			});
+			globalStore.set(defaultAudioRouteAtom, ["convert"]);
+			expect(include).toBe(true);
+			const source = { kind: "platform-track", platformId: "test.music", trackId: "1" } as const;
+			audio.registerProvider({
+				providerId: "music", name: "Music",
+				supports: { platformIds: [source.platformId], quality: ["Hi-Res"] },
+				fetch: async () => ({ ok: true, file, source, providerId: "music" }),
+			});
+			const request = { source, steps: ["fetch", "load"] } as const;
+			await expect(audio.acquire!(request)).resolves.toMatchObject({ ok: true, file: { name: "converted.wav" } });
+			await expect(audio.acquire!({ source, steps: ["fetch", "process", "load"], route: [] }))
+				.resolves.toMatchObject({ ok: true, file: { name: "plugin.mp3" } });
+			await audio.load(file);
+			globalStore.set(processProviderAudioAtom, false);
+			await expect(audio.acquire!(request)).resolves.toMatchObject({ ok: true, file: { name: "plugin.mp3" } });
+			await audio.load(file);
+			flow.openTransferredFile(local);
+			await flow.openWithPicker();
+			await vi.waitFor(() => expect(loadAudio.mock.calls.map(([f]) => f.name)).toEqual([
+				"converted.wav", "plugin.mp3", "converted.wav", "plugin.mp3",
+				"plugin.mp3", "converted.wav", "converted.wav",
+			]));
+		} finally {
+			globalStore.set(defaultAudioRouteAtom, previous);
+			globalStore.set(processProviderAudioAtom, include);
+			handle.dispose();
+		}
+	});
 	it("merges acquired tags only after decoding and retains the session on failure", async () => {
 		vi.doMock("$/platform/audio/BrowserAudioRuntime", () => ({
 			browserAudioRuntime: {

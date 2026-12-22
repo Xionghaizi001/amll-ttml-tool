@@ -1,5 +1,7 @@
+import { isValidAudioFile } from "../adapters/audio-file";
 import {
-	type TrustedJsAudioFetchResultV0,
+	type TrustedJsAudioFileV0,
+	type TrustedJsAudioSourceV0,
 	type TrustedJsAudioProcessorResultV0,
 	type TrustedJsAudioProcessorV0,
 	resolveAudioProviderOptions,
@@ -23,9 +25,31 @@ export const defaultAudioRouteAtom = atomWithStorage<string[]>(
 	"defaultAudioRoute.v1", [], undefined, { getOnInit: true },
 );
 
+export const processProviderAudioAtom = atomWithStorage(
+	"processProviderAudio.v1", true, undefined, { getOnInit: true },
+);
+
+export function planAudioRoute(route: readonly string[]) {
+	const registrations = globalStore.get(audioProcessorsAtom);
+	return route.map(id => ({ id, entry: registrations.find(item => item.id === id) }));
+}
+
+export async function processAudioFile(
+	file: TrustedJsAudioFileV0,
+	route: readonly string[],
+	signal: AbortSignal,
+) {
+	for (const { id, entry } of planAudioRoute(route)) {
+		const result = await runAudioProcessor(entry, { file }, signal);
+		if (!result.ok) throw new Error(`${id}: ${result.error.message}`);
+		file = result.file;
+	}
+	return file;
+}
+
 export async function runAudioProcessor(
 	entry: Registration | undefined,
-	input: Extract<TrustedJsAudioFetchResultV0, { ok: true }>,
+	input: { file: TrustedJsAudioFileV0; source?: TrustedJsAudioSourceV0; providerId?: string },
 	requestSignal: AbortSignal,
 ): Promise<TrustedJsAudioProcessorResultV0> {
 	const failure = (
@@ -57,7 +81,7 @@ export async function runAudioProcessor(
 				return failure("processor-error", "Invalid processor error");
 			return { ok: false, error: { category, message, retryable } };
 		}
-		if (result.ok !== true || typeof result.file?.name !== "string" ||
+		if (result.ok !== true || !isValidAudioFile(result.file) ||
 			!processor.supports.outputExtensions.includes(getFileExtension(result.file.name)))
 			return failure("invalid-audio", "Invalid processor output format");
 		return result;
