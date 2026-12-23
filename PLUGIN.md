@@ -232,6 +232,8 @@ factory 是来源/分发策略，`trusted-js` 是运行档。两者不应在未�
 
 Contribution 不是任意 UI 注入。trusted-js 通过 SDK 注册声明式 contribution、React view 与 mode。所有插件 id、command id、view id 和 format id 必须落在自己的命名空间，注册冲突直接失败。
 
+音源选择统一通过 `host.audio.registerProvider` 接入。内部命令可以调用 `audio.fetch`、`audio.acquire` 和 `audio.load`。禁止通过 `host.menus.register` 或 `contributes.menus` 将执行这些操作的命令挂入菜单。读取音频状态不受限制。工具链在正式构建和打包时检查可静态解析的菜单命令，开发模式加载和热重载时仅弹出警告。
+
 `ExtensionScope` 是贡献生命周期的核心抽象：所有注册返回 disposable，scope 按注册逆序释放。插件崩溃、禁用或卸载时销毁 scope，宿主不需要逐项猜测它注册过什么。
 
 ### 7.2 Capability

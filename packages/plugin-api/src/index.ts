@@ -14,3 +14,4 @@ export * from "./theme-package";
 export * from "./trusted-js-package";
 export * from "./theme-tokens";
 export * from "./types";
+export * from "./audio-menu";

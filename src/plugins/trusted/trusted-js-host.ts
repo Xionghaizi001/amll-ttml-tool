@@ -12,7 +12,7 @@ import { settingsDialogAtom, settingsTabAtom, pluginStoreDependencyAtom, pluginS
 import i18n from "i18next";
 import { createElement } from "react";
 import semverGt from "semver/functions/gt";
-import { FILE_EXTENSION_WILDCARD_WARNING, parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
+import { FILE_EXTENSION_WILDCARD_WARNING, findAudioMenuCommands, parseTrustedJsPackage } from "@amll-ttml-tool/plugin-api";
 import { IndexedDbTrustedJsStorage } from "$/platform/storage/IndexedDbTrustedJsStorage";
 import { InstalledTrustedJsService } from "./installed-trusted-js";
 import { getHostEnablementContext } from "$/plugins/adapters/enablement-context";
@@ -325,8 +325,24 @@ export async function installTrustedJsPackage(
 				message: "安装版本必须高于同名出厂插件版本",
 			};
 	}
-	if (!parsed.ok || source === "dev")
-		return installedTrustedJsService.install(input, source, store, approvedConsentKey);
+	if (!parsed.ok || source === "dev") {
+		const result = await installedTrustedJsService.install(input, source, store, approvedConsentKey);
+		if (parsed.ok && source === "dev" && result.ok) {
+			const { manifest, code } = parsed.value;
+			try {
+				const commands = findAudioMenuCommands(code, manifest);
+				if (commands.length)
+					window.alert(i18n.t("plugins.dev.audioMenuWarning",
+						"开发插件 {name} 将音源命令注册到了菜单，正式打包时会被拒绝。请将这些命令保留为内部命令，并通过 audio.registerProvider 提供音源：{commands}",
+						{ name: manifest.id, commands: commands.join("、") },
+					));
+			} catch (error) {
+				// Diagnostics must not turn a successful development reload into a failure.
+				console.warn("Audio menu inspection failed", manifest.id, error);
+			}
+		}
+		return result;
+	}
 	const id = parsed.value.manifest.id;
 	const pinned = isPinnedToFactory(id);
 	setPinnedToFactory(id, false);

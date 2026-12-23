@@ -505,7 +505,10 @@ export interface TrustedJsCommandsV0 {
 }
 
 export interface TrustedJsMenusV0 {
-	/** The referenced command (and an explicit id) must live in the plugin namespace. */
+	/**
+	 * The command and optional id must live in the plugin namespace.
+	 * Keep audio.fetch/acquire/load commands internal. Expose sources via audio.registerProvider.
+	 */
 	register(input: MenuItemContribution & { id?: string }): DisposableV0;
 }
 
