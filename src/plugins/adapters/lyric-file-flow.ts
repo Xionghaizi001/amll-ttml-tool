@@ -1,6 +1,3 @@
-import { isAudioFileExtension } from "./audio-file";
-import { defaultAudioRouteAtom, processAudioFile } from "../trusted/audio-processors";
-import { globalStore } from "$/states/store";
 import {
 	getExportedContentIssues,
 	getExportFileName,
@@ -19,15 +16,22 @@ import type { DocumentTransactionMeta } from "$/kernel/editor/EditorDocumentServ
 import type { FormatProviderContributionRecord } from "$/kernel/extensions";
 import { isLyricFormatHandledError } from "$/kernel/formats";
 import type {
-	FilePickerPort,
 	FilePickerOptions,
+	FilePickerPort,
 	HostOpenedFile,
 	TextFileSaverPort,
 } from "$/kernel/platform";
+import { audioFetchDialogAtom } from "$/states/dialogs";
+import { globalStore } from "$/states/store";
 import type { TTMLLyric, TTMLMetadata } from "$/types/ttml";
+import {
+	defaultAudioRouteAtom,
+	processAudioFile,
+} from "../trusted/audio-processors";
+import { isAudioFileExtension } from "./audio-file";
 
 /**
- * 统一文件流程（阶段 7）：所有歌词文件的打开、导入、导出与保存都经过这里，
+ * 统一文件流程：所有歌词文件的打开、导入、导出与保存都经过这里，
  * 统一处理 dirty 确认、项目 ID、文件名、导入事务与导出校验。格式转换由
  * format provider registry 提供，文件选择/保存由平台端口提供 —— 二者都
  * 不允许绕过文档事务服务。
@@ -488,13 +492,23 @@ export class LyricFileFlow {
 		});
 	}
 
-	private async loadOpenedAudio(file: File): Promise<void> {
-		const route = globalStore.get(defaultAudioRouteAtom);
+	async loadOpenedAudio(
+		file: File,
+		route: readonly string[] = globalStore.get(defaultAudioRouteAtom),
+	): Promise<void> {
 		if (!route.length) return this.loadAudio(file);
-		const output = await processAudioFile({
-			name: file.name, type: file.type, data: await file.arrayBuffer(),
-		}, route, new AbortController().signal);
-		await this.loadAudio(new File([output.data], output.name, { type: output.type }));
+		const output = await processAudioFile(
+			{
+				name: file.name,
+				type: file.type,
+				data: await file.arrayBuffer(),
+			},
+			route,
+			new AbortController().signal,
+		);
+		await this.loadAudio(
+			new File([output.data], output.name, { type: output.type }),
+		);
 	}
 
 	/** 装载音频并合并其标签元数据；解码失败时 reject（插件 `audio.load` 使用）。 */
@@ -502,6 +516,7 @@ export class LyricFileFlow {
 		const expectedRevision = this.ports.documents.getRevision();
 		const defaultAuthor = this.ports.getDefaultAuthor();
 		const metadata = await this.ports.loadAudio(file);
+		globalStore.set(audioFetchDialogAtom, false);
 		// The audio is loaded; a metadata merge conflict is logged, not a load failure.
 		try {
 			this.ports.documents.transact(

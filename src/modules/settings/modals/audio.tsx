@@ -1,14 +1,14 @@
 import {
-	Add20Regular,
-	FolderOpen20Regular,
-	MusicNote220Regular,
-	Options20Regular,
-	Navigation20Regular,
 	MusicNote224Regular,
 	Speaker224Regular,
 	TopSpeed24Regular,
 	Folder24Regular,
 	ChevronRight20Regular,
+	ArrowUp16Regular,
+	ArrowDown16Regular,
+	ArrowSort24Regular,
+	Star24Regular,
+	MusicNote124Regular,
 } from "@fluentui/react-icons";
 import {
 	Flex,
@@ -16,17 +16,17 @@ import {
 	Slider,
 	Text,
 	Button,
-	DropdownMenu,
-	IconButton,
 	Switch,
+	IconButton,
 } from "@radix-ui/themes";
-import { useState } from "react";
-import styles from "./SettingsDialog.module.css";
+import { AudioRouteEditor } from "./AudioRouteEditor";
 import { useAtom, useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
-import { resolveAudioProviderOptions } from "@amll-ttml-tool/plugin-sdk-js";
 import {
-	audioProcessorsAtom,
+	resolveAudioProviderOptions,
+	type TrustedJsAudioQualityV0,
+} from "@amll-ttml-tool/plugin-sdk-js";
+import {
 	defaultAudioRouteAtom,
 	processProviderAudioAtom,
 } from "$/plugins/trusted/audio-processors";
@@ -145,6 +145,7 @@ export function SettingsAudioTab({ openLibrary }: { openLibrary: () => void }) {
 				</SettingsRow>
 				<ProviderSettings />
 			</SettingsGroup>
+			<AudioPreferences />
 			<DefaultRouteSettings />
 		</Flex>
 	);
@@ -155,204 +156,149 @@ function DefaultRouteSettings() {
 	const [includeProviders, setIncludeProviders] = useAtom(
 		processProviderAudioAtom,
 	);
-	const processors = useAtomValue(audioProcessorsAtom);
 	const [route, setRoute] = useAtom(defaultAudioRouteAtom);
-	const [menu, setMenu] = useState<number | null>(null);
-	const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
-	function reordered(from: number, to: number) {
-		const next = [...route];
-		next.splice(to, 0, ...next.splice(from, 1));
-		return next;
-	}
-	const items = drag ? reordered(drag.from, drag.to) : route;
-	const addLabel = t("settings.audio.addProcessor", "添加处理器");
 	return (
-		<SettingsGroup
-			title={
-				<Flex as="span" align="center" justify="between">
-					{t("settings.audio.defaultSteps", "默认处理步骤")}
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger>
-							<IconButton
-								variant="ghost"
-								color="gray"
-								highContrast
-								aria-label={addLabel}
-								title={addLabel}
-							>
-								<Add20Regular />
-							</IconButton>
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Content>
-							{!processors.length && (
-								<DropdownMenu.Item disabled>
-									{t("settings.audio.noProcessors", "暂无可用处理器")}
-								</DropdownMenu.Item>
-							)}
-							{processors.map(({ id, processor }) => (
-								<DropdownMenu.Item
-									key={id}
-									onSelect={() => setRoute([...route, id])}
-								>
-									{processor.name}
-								</DropdownMenu.Item>
+		<AudioRouteEditor
+			title={t("settings.audio.defaultSteps", "默认处理步骤")}
+			route={route}
+			setRoute={setRoute}
+			includeProviders={includeProviders}
+			setIncludeProviders={setIncludeProviders}
+		/>
+	);
+}
+
+const qualities: TrustedJsAudioQualityV0[] = [
+	"省流",
+	"标准",
+	"高质量",
+	"无损",
+	"Hi-Res",
+];
+
+function AudioPreferences() {
+	const { t } = useTranslation();
+	const providers = useAtomValue(audioProvidersAtom);
+	const [prefs, setPrefs] = useAtom(audioProviderPreferencesAtom);
+	const defaultQuality = t("settings.audio.defaultQuality", "默认音质");
+	const preferredProvider = t("settings.audio.preferredProvider", "首选提供者");
+	const preferred = providers.find(({ id }) => id === prefs.preferred);
+	const ordered = providers.filter(({ id }) => id !== prefs.preferred);
+
+	function move(index: number, offset: number) {
+		const ids = ordered.map(({ id }) => id);
+		ids.splice(index + offset, 0, ...ids.splice(index, 1));
+		setPrefs((prev) => {
+			// Keep the positions of the pinned provider and unloaded plugins.
+			let next = 0;
+			const order = prev.order.map((id) =>
+				ids.includes(id) ? ids[next++] : id,
+			);
+			return { ...prev, order: [...order, ...ids.slice(next)] };
+		});
+	}
+
+	return (
+		<SettingsGroup title={t("settings.audio.preferences", "偏好设置")}>
+			<SettingsRow
+				icon={<MusicNote124Regular />}
+				title={defaultQuality}
+				action={
+					<Select.Root
+						value={prefs.quality ?? "auto"}
+						onValueChange={(value) =>
+							setPrefs((prev) => ({
+								...prev,
+								quality: qualities.find((item) => item === value),
+							}))
+						}
+					>
+						<Select.Trigger aria-label={defaultQuality} />
+						<Select.Content>
+							<Select.Item value="auto">
+								{t("settings.audio.providerDefault", "由提供者决定")}
+							</Select.Item>
+							{qualities.map((quality) => (
+								<Select.Item key={quality} value={quality}>
+									{quality}
+								</Select.Item>
 							))}
-						</DropdownMenu.Content>
-					</DropdownMenu.Root>
-				</Flex>
-			}
-		>
-			<ol className={styles.audioSteps}>
-				{[null, ...items, null].map((id, index) => {
-					const position = index - 1;
-					const entry = processors.find((item) => item.id === id);
-					const StepIcon =
-						id !== null
-							? Options20Regular
-							: index === 0
-								? FolderOpen20Regular
-								: MusicNote220Regular;
-					const name =
-						id === null
-							? t("settings.audio.loadAudio", "加载音频")
-							: (entry?.processor.name ?? id);
-					return (
-						<li
-							key={index}
-							className={styles.audioStep}
-							data-active={drag?.to === position || undefined}
+						</Select.Content>
+					</Select.Root>
+				}
+			/>
+			<SettingsRow
+				icon={<Star24Regular />}
+				title={preferredProvider}
+				action={
+					<Select.Root
+						disabled={!providers.length}
+						value={preferred ? `id:${preferred.id}` : "auto"}
+						onValueChange={(value) =>
+							setPrefs((prev) => ({
+								...prev,
+								preferred: providers.find(({ id }) => `id:${id}` === value)?.id,
+							}))
+						}
+					>
+						<Select.Trigger aria-label={preferredProvider} />
+						<Select.Content>
+							<Select.Item value="auto">
+								{t("settings.audio.automatic", "自动")}
+							</Select.Item>
+							{providers.map(({ id, provider, enabled }) => (
+								<Select.Item key={id} value={`id:${id}`} disabled={!enabled}>
+									{provider.name}
+								</Select.Item>
+							))}
+						</Select.Content>
+					</Select.Root>
+				}
+			/>
+			{ordered.length > 1 && (
+				<SettingsRow icon={<ArrowSort24Regular />}>
+					<Flex align="center" justify="between">
+						{t("settings.audio.providerOrder", "提供者顺序")}
+						<Button
+							variant="ghost"
+							disabled={!prefs.order.length}
+							onClick={() => setPrefs((prev) => ({ ...prev, order: [] }))}
 						>
-							<Text color="gray" align="center" style={{ minWidth: 20 }}>
-								{index + 1}
+							{t("settings.audio.resetOrder", "恢复默认顺序")}
+						</Button>
+					</Flex>
+					{ordered.map(({ id, provider, enabled }, index) => (
+						<Flex key={id} align="center" gap="2" mt="2">
+							<Text
+								truncate
+								size="2"
+								color={enabled ? undefined : "gray"}
+								style={{ flex: 1 }}
+							>
+								{provider.name}
 							</Text>
-							<StepIcon aria-hidden className={styles.settingsRowIcon} />
-							{index === 0 ? (
-								<Flex style={{ flex: 1, minWidth: 0 }}>
-									<Select.Root
-										value={includeProviders ? "all" : "local"}
-										onValueChange={(value) =>
-											setIncludeProviders(value === "all")
-										}
-									>
-										<Select.Trigger
-											aria-label={t(
-												"settings.audio.processingScope",
-												"音频处理范围",
-											)}
-											style={{ maxWidth: "100%" }}
-										/>
-										<Select.Content>
-											<Select.Item value="all">
-												{t(
-													"settings.audio.openFileOrProvider",
-													"打开文件或从提供者获取文件",
-												)}
-											</Select.Item>
-											<Select.Item value="local">
-												{t("settings.audio.openFile", "打开文件")}
-											</Select.Item>
-										</Select.Content>
-									</Select.Root>
-								</Flex>
-							) : (
-								<Text truncate style={{ flex: 1 }}>
-									{name}
-								</Text>
-							)}
-							{id !== null && !entry && (
-								<Text color="amber" size="1">
-									{t("settings.audio.processorUnavailable", "处理器不可用")}
-								</Text>
-							)}
-							{id === null ? (
-								<Navigation20Regular
-									aria-hidden
-									style={{ color: "var(--gray-8)" }}
-								/>
-							) : (
-								<DropdownMenu.Root
-									open={menu === position}
-									onOpenChange={(open) => setMenu(open ? position : null)}
-								>
-									<DropdownMenu.Trigger>
-										<IconButton
-											variant="ghost"
-											color="gray"
-											aria-label={name}
-											className={styles.stepHandle}
-											onPointerDown={(event) => {
-												if (event.button !== 0 || !event.isPrimary) return;
-												event.preventDefault();
-												event.currentTarget.setPointerCapture(event.pointerId);
-												setDrag({ from: position, to: position });
-											}}
-											onPointerMove={(event) => {
-												if (
-													!drag ||
-													!event.currentTarget.hasPointerCapture(
-														event.pointerId,
-													)
-												)
-													return;
-												const rows =
-													event.currentTarget.closest("ol")?.children;
-												if (!rows) return;
-												const to = Array.from(rows)
-													.slice(1, -1)
-													.findIndex(
-														(row) =>
-															event.clientY <=
-															row.getBoundingClientRect().bottom,
-													);
-												setDrag({
-													...drag,
-													to: to < 0 ? route.length - 1 : to,
-												});
-											}}
-											onPointerUp={() => {
-												if (!drag) return;
-												setDrag(null);
-												if (drag.from !== drag.to)
-													setRoute(reordered(drag.from, drag.to));
-												else setMenu(position);
-											}}
-											onLostPointerCapture={() => setDrag(null)}
-										>
-											<Navigation20Regular />
-										</IconButton>
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content>
-										<DropdownMenu.Item
-											disabled={position === 0}
-											onSelect={() =>
-												setRoute(reordered(position, position - 1))
-											}
-										>
-											{t("settings.audio.moveUp", "上移")}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											disabled={position === route.length - 1}
-											onSelect={() =>
-												setRoute(reordered(position, position + 1))
-											}
-										>
-											{t("settings.audio.moveDown", "下移")}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
-											color="red"
-											onSelect={() =>
-												setRoute(route.filter((_, i) => i !== position))
-											}
-										>
-											{t("settings.audio.removeProcessor", "移除")}
-										</DropdownMenu.Item>
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							)}
-						</li>
-					);
-				})}
-			</ol>
+							<IconButton
+								size="1"
+								variant="soft"
+								aria-label={`${t("settings.audio.moveUp", "上移")} ${provider.name}`}
+								disabled={index === 0}
+								onClick={() => move(index, -1)}
+							>
+								<ArrowUp16Regular />
+							</IconButton>
+							<IconButton
+								size="1"
+								variant="soft"
+								aria-label={`${t("settings.audio.moveDown", "下移")} ${provider.name}`}
+								disabled={index === ordered.length - 1}
+								onClick={() => move(index, 1)}
+							>
+								<ArrowDown16Regular />
+							</IconButton>
+						</Flex>
+					))}
+				</SettingsRow>
+			)}
 		</SettingsGroup>
 	);
 }

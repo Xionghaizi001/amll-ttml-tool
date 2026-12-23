@@ -33,7 +33,7 @@ import {
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { type FC, memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useFileOpener } from "$/hooks/useFileOpener";
+import { audioFetchDialogAtom } from "$/states/dialogs";
 import { audioEngine } from "$/modules/audio/audio-engine";
 import { AudioSlider } from "$/modules/audio/components/AudioSlider";
 import {
@@ -162,9 +162,9 @@ export const AudioControls: FC = memo(() => {
 			: null;
 	const stretchAlgorithm = useAtomValue(stretchAlgorithmAtom);
 	const { lyricLines } = useAtomValue(lyricLinesAtom);
-	const { openFile } = useFileOpener();
 	const { t } = useTranslation();
 	const openTab = useSetAtom(openTabAtom);
+	const openAudioFetchCenter = useSetAtom(audioFetchDialogAtom);
 
 	const setLocateAction = useSetAtom(locateActionAtom);
 
@@ -176,24 +176,6 @@ export const AudioControls: FC = memo(() => {
 		engineState === "ready" ||
 		engineState === "playing" ||
 		engineState === "paused";
-
-	const onLoadMusic = useCallback(() => {
-		const inputEl = document.createElement("input");
-		inputEl.type = "file";
-		inputEl.accept = "audio/*,*/*";
-		inputEl.addEventListener(
-			"change",
-			() => {
-				const file = inputEl.files?.[0];
-				if (!file) return;
-				openFile(file);
-			},
-			{
-				once: true,
-			},
-		);
-		inputEl.click();
-	}, [openFile]);
 
 	const onTogglePlay = useCallback(() => {
 		if (audioEngine.musicPlaying) {
@@ -242,7 +224,7 @@ export const AudioControls: FC = memo(() => {
 								<IconButton
 									my="2"
 									variant="soft"
-									onClick={onLoadMusic}
+									onClick={() => openAudioFetchCenter(true)}
 									disabled={engineState === "loading"}
 								>
 									<MusicNote2Filled />

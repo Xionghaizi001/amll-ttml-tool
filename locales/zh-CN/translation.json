@@ -91,8 +91,31 @@
 		},
 		"loading": "面板载入中…"
 	},
+	"audioFetch": {
+		"import": "导入音频",
+		"importOptions": "导入选项",
+		"once": "仅对本次导入生效"
+	},
 	"settings": {
 		"audio": {
+			"preferences": "偏好设置",
+			"defaultQuality": "默认音质",
+			"providerDefault": "由提供者决定",
+			"preferredProvider": "首选提供者",
+			"automatic": "自动",
+			"providerOrder": "提供者顺序",
+			"resetOrder": "恢复默认顺序",
+			"defaultSteps": "默认处理步骤",
+			"addProcessor": "添加处理器",
+			"noProcessors": "暂无可用处理器",
+			"loadAudio": "加载音频",
+			"processingScope": "音频处理范围",
+			"openFileOrProvider": "打开文件或从提供者获取文件",
+			"openFile": "打开文件",
+			"processorUnavailable": "处理器不可用",
+			"moveUp": "上移",
+			"moveDown": "下移",
+			"removeProcessor": "移除",
 			"sources": "音频来源",
 			"library": "本地歌曲库",
 			"unsupported": "当前浏览器不支持文件夹授权，请使用新版 Chrome 或 Edge。",

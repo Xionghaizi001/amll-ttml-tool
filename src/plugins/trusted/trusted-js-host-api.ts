@@ -167,7 +167,7 @@ const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
 	error: { category: "cancelled", message: "audio fetch cancelled", retryable: false },
 });
 
-const fetchAudio = async (
+export const fetchAudio = async (
 	request: TrustedJsAudioFetchRequestV0,
 ): Promise<TrustedJsAudioFetchResultV0> => {
 	if (request.signal?.aborted) return cancelledAudioFetch();
@@ -252,6 +252,7 @@ export const createTrustedJsHost = (
 		development = false,
 		fileExtensions,
 		networkDomains = [],
+		pluginIcon,
 	}: {
 		pluginId: string;
 		scope: ExtensionScope;
@@ -259,6 +260,7 @@ export const createTrustedJsHost = (
 		development?: boolean;
 		fileExtensions?: readonly string[];
 		networkDomains?: readonly string[];
+		pluginIcon?: string;
 		signal?: AbortSignal;
 		/** Validated `contributes.strings` table of the loaded package. */
 		strings?: Readonly<Record<string, LocalizedText>>;
@@ -412,7 +414,7 @@ export const createTrustedJsHost = (
 			getState: () => ports.getAudioState(),
 			registerProvider: (provider) => {
 				assertActive();
-				return track(registerAudioProvider(pluginId, provider));
+				return track(registerAudioProvider(pluginId, provider, pluginIcon));
 			},
 			registerProcessor: (processor) => {
 				assertActive();

@@ -24,6 +24,7 @@ interface Registration {
 	provider: TrustedJsAudioProviderV0;
 	signal: AbortSignal;
 	priority: number;
+	icon?: string;
 }
 
 const registrationsAtom = atom<Registration[]>([]);
@@ -46,7 +47,7 @@ export const audioProvidersAtom = atom((get) => {
 		);
 });
 
-export function registerAudioProvider(owner: string, provider: TrustedJsAudioProviderV0) {
+export function registerAudioProvider(owner: string, provider: TrustedJsAudioProviderV0, icon?: string) {
 	const id = provider?.providerId;
 	const priority = provider?.priority ?? 0;
 	if (!id || !provider.name || !provider.supports?.quality?.length ||
@@ -55,7 +56,7 @@ export function registerAudioProvider(owner: string, provider: TrustedJsAudioPro
 	if (globalStore.get(registrationsAtom).some((entry) => entry.id === id))
 		throw new Error(`Audio provider already registered: ${id}`);
 	const controller = new AbortController();
-	const entry = { id, owner, provider, priority, signal: controller.signal };
+	const entry = { id, owner, provider, priority, signal: controller.signal, icon };
 	globalStore.set(registrationsAtom, (all) => [...all, entry]);
 	return () => {
 		globalStore.set(registrationsAtom, (all) => all.filter((item) => item !== entry));

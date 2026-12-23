@@ -38,6 +38,9 @@ import DarkThemeDetector from "./components/DarkThemeDetector";
 import RibbonBar from "./components/RibbonBar";
 import { Sidebar } from "./components/Sidebar/index.tsx";
 import { TitleBar } from "./components/TitleBar";
+import { getFileExtension } from "$/application/lyrics";
+import { isAudioFileExtension } from "$/plugins/adapters/audio-file";
+import { audioFetchDialogAtom } from "$/states/dialogs";
 import { useFileOpener } from "./hooks/useFileOpener.ts";
 import AudioControls from "./modules/audio/components/index.tsx";
 import { useAudioFeedback } from "./modules/audio/hooks/useAudioFeedback.ts";
@@ -212,7 +215,10 @@ function EditorApp() {
 
 	useEffect(() => {
 		const handleDragEnter = (e: DragEvent) => {
-			if (e.dataTransfer?.types.includes("Files")) {
+			if (
+				!store.get(audioFetchDialogAtom) &&
+				e.dataTransfer?.types.includes("Files")
+			) {
 				setIsGlobalDragging(true);
 			}
 		};
@@ -230,10 +236,14 @@ function EditorApp() {
 		const handleDrop = (e: DragEvent) => {
 			e.preventDefault();
 			setIsGlobalDragging(false);
+			if (store.get(audioFetchDialogAtom)) return;
 
-			const files = e.dataTransfer?.files;
-			if (files && files.length > 0) {
-				openFile(files[0]);
+			const file = e.dataTransfer?.files[0];
+			if (!file) return;
+			if (isAudioFileExtension(getFileExtension(file.name))) {
+				store.set(audioFetchDialogAtom, file);
+			} else {
+				openFile(file);
 			}
 		};
 
@@ -248,7 +258,7 @@ function EditorApp() {
 			window.removeEventListener("dragleave", handleDragLeave);
 			window.removeEventListener("drop", handleDrop);
 		};
-	}, [setIsGlobalDragging, openFile]);
+	}, [setIsGlobalDragging, openFile, store]);
 
 	return (
 		<Theme

@@ -147,11 +147,12 @@ describe("LyricFileFlow", () => {
 			globalStore.set(processProviderAudioAtom, false);
 			await expect(audio.acquire!(request)).resolves.toMatchObject({ ok: true, file: { name: "plugin.mp3" } });
 			await audio.load(file);
+			await flow.loadOpenedAudio(local, []);
 			flow.openTransferredFile(local);
 			await flow.openWithPicker();
 			await vi.waitFor(() => expect(loadAudio.mock.calls.map(([f]) => f.name)).toEqual([
 				"converted.wav", "plugin.mp3", "converted.wav", "plugin.mp3",
-				"plugin.mp3", "converted.wav", "converted.wav",
+				"plugin.mp3", "local.mp3", "converted.wav", "converted.wav",
 			]));
 		} finally {
 			globalStore.set(defaultAudioRouteAtom, previous);

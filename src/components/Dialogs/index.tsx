@@ -1,4 +1,5 @@
 import { LatencyTestDialog } from "$/modules/audio/modals/LatencyTest.tsx";
+import { AudioFetchCenter } from "$/modules/audio/modals/AudioFetchCenter";
 import { HistoryRestoreDialog } from "$/modules/project/modals/HistoryRestore.tsx";
 import { SettingsDialog } from "$/modules/settings/modals/index.tsx";
 import { DeclarativeFormHost } from "$/plugins/ui/DeclarativeFormHost";
@@ -11,6 +12,7 @@ export const Dialogs = () => {
 		<>
 			<SettingsDialog />
 			<LatencyTestDialog />
+			<AudioFetchCenter />
 			<ConfirmationDialog />
 			<HistoryRestoreDialog />
 			<DeclarativeFormHost />

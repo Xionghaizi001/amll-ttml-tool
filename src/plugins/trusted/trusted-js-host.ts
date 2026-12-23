@@ -269,7 +269,7 @@ export const trustedJsPluginService =
 				}
 				return trustedJsHostPorts.executeCommand(id, args);
 			},
-		}, { ...context, fileExtensions: entry.fileExtensions, networkDomains: entry.networkDomains }),
+		}, { ...context, fileExtensions: entry.fileExtensions, networkDomains: entry.networkDomains, pluginIcon: entry.icon }),
 		requestConsent: (request) => trustedJsConsentService.request(request),
 		state: trustedJsStatePort,
 		isDesktop,
