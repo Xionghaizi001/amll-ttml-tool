@@ -70,7 +70,6 @@ export const RibbonFrame = forwardRef<HTMLDivElement, PropsWithChildren>(
 					initial={{ x: 10, opacity: 0 }}
 					animate={{ x: 0, opacity: 1 }}
 					exit={{ x: -10, opacity: 0 }}
-					layout
 					ref={frameRef}
 				>
 					{children}

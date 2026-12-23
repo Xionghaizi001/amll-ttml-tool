@@ -52,6 +52,7 @@ import {
 	usePinnedCommandTitle,
 } from "$/plugins/ui/ContributionMenuItems";
 import {
+	animationLevelAtom,
 	selectedLinesAtom,
 	selectedWordsAtom,
 	showEndTimeAsDurationAtom,
@@ -459,7 +460,9 @@ const LyricSyncWordView: FC<{
 	const isWordSelected = useAtomValue(isWordSelectedAtom);
 	const setSelectedWords = useSetImmerAtom(selectedWordsAtom);
 	const setSelectedLines = useSetImmerAtom(selectedLinesAtom);
-	const visualizeTimestampUpdate = useAtomValue(visualizeTimestampUpdateAtom);
+	const animationLevel = useAtomValue(animationLevelAtom);
+	const visualizeTimestampUpdate =
+		useAtomValue(visualizeTimestampUpdateAtom) && animationLevel !== "off";
 	const showTimestamps = useAtomValue(showTimestampsAtom);
 	const showEndTimeAsDuration = useAtomValue(showEndTimeAsDurationAtom);
 	const highlightErrors = useAtomValue(highlightErrorsAtom);

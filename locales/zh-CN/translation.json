@@ -221,7 +221,12 @@
 			"themeLight": "浅色",
 			"themeDark": "深色",
 			"themeAuto": "自动",
-			"zoom": "缩放"
+			"zoom": "缩放",
+			"animation": "动画效果",
+			"animationDesc": "全部：开启所有动画；部分：关闭上下文菜单、下拉菜单、通知浮窗和 Ribbon Bar 切换动画；关闭：关闭所有动画。",
+			"animationAll": "全部",
+			"animationPartial": "部分",
+			"animationOff": "关闭"
 		}
 	},
 	"topBar": {

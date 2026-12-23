@@ -235,6 +235,31 @@ html[data-amll-surface-play-controls] [data-slot="audio-controls"] {
 	}
 }
 
+/* Keep animationend events: Radix presence and toast dismissal rely on them. */
+html[data-animation-level="partial"]
+	:is(
+		.rt-DropdownMenuContent,
+		.rt-ContextMenuContent,
+		.rt-SelectContent,
+		.Toastify__toast,
+		.Toastify__toast-icon
+	),
+html[data-animation-level="off"] *:not(.Toastify__progress-bar--animated),
+html[data-animation-level="off"] *::before,
+html[data-animation-level="off"] *::after {
+	animation-duration: 0.001ms !important;
+	animation-delay: 0ms !important;
+	animation-iteration-count: 1 !important;
+	transition-duration: 0s !important;
+	transition-delay: 0s !important;
+	scroll-behavior: auto !important;
+}
+
+/* The invisible progress animation still drives notification auto-close. */
+html[data-animation-level="off"] .Toastify__progress-bar--animated {
+	opacity: 0 !important;
+}
+
 html[data-amll-surface-dropdown-menu]
 	:is(.rt-DropdownMenuContent, .rt-ContextMenuContent, .rt-SelectContent) {
 	background-color: var(--attt-surface-dropdown-menu, var(--color-panel-solid));

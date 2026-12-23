@@ -37,6 +37,20 @@ export enum ToolMode {
  */
 export const toolModeAtom = atom<string>(ToolMode.Edit);
 export const darkModeAtom = atomWithStorage("darkMode", DarkMode.Auto);
+export type AnimationLevel = "all" | "partial" | "off";
+const storedAnimationLevelAtom = atomWithStorage<AnimationLevel>(
+	"animationLevel",
+	"all",
+	undefined,
+	{ getOnInit: true },
+);
+export const animationLevelAtom = atom(
+	(get) => {
+		const level = get(storedAnimationLevelAtom);
+		return level === "partial" || level === "off" ? level : "all";
+	},
+	(_get, set, level: AnimationLevel) => set(storedAnimationLevelAtom, level),
+);
 export const uiZoomLevels = [75, 80, 90, 100, 110, 125, 150];
 const storedZoomAtom = atomWithStorage("uiZoom", 100, undefined, {
 	getOnInit: true,

@@ -10,18 +10,19 @@
  */
 
 import { Card, Inset } from "@radix-ui/themes";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, MotionConfig } from "framer-motion";
 import { useAtomValue } from "jotai";
 import { forwardRef, memo } from "react";
 import SuspensePlaceHolder from "$/components/SuspensePlaceHolder";
 import { useActiveMode } from "$/plugins/ui/mode-host";
-import { toolModeAtom } from "$/states/main.ts";
+import { animationLevelAtom, toolModeAtom } from "$/states/main.ts";
 import { RibbonFrame } from "./common";
 import { PluginRibbonSections } from "./plugin-sections";
 
 export const RibbonBar = memo(
 	forwardRef<HTMLDivElement>((_props, ref) => {
 		const toolMode = useAtomValue(toolModeAtom);
+		const animationLevel = useAtomValue(animationLevelAtom);
 		const { activeMode } = useActiveMode(toolMode);
 		const RibbonView = activeMode?.ribbonView;
 
@@ -43,18 +44,21 @@ export const RibbonBar = memo(
 							overflowY: "clip",
 						}}
 					>
-						<RibbonFrame>
-							<AnimatePresence mode="wait">
-								{RibbonView && (
+						<MotionConfig
+							transition={{ skipAnimations: animationLevel !== "all" }}
+						>
+							<AnimatePresence mode="wait" initial={false}>
+								{activeMode && (
 									<SuspensePlaceHolder key={activeMode.modeId}>
-										<RibbonView />
+										{/* Start the panel animation only after its lazy view is ready. */}
+										<RibbonFrame>
+											{RibbonView && <RibbonView />}
+											<PluginRibbonSections viewId={activeMode.modeId} />
+										</RibbonFrame>
 									</SuspensePlaceHolder>
 								)}
 							</AnimatePresence>
-							{activeMode && (
-								<PluginRibbonSections viewId={activeMode.modeId} />
-							)}
-						</RibbonFrame>
+						</MotionConfig>
 					</div>
 				</Inset>
 			</Card>

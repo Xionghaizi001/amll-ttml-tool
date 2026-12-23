@@ -25,7 +25,7 @@ import "@radix-ui/themes/styles.css";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform, version } from "@tauri-apps/plugin-os";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, MotionGlobalConfig } from "framer-motion";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -33,14 +33,14 @@ import { ErrorBoundary } from "react-error-boundary";
 import { useTranslation } from "react-i18next";
 import { ToastContainer } from "react-toastify";
 import semverGt from "semver/functions/gt";
+import { getFileExtension } from "$/application/lyrics";
+import { isAudioFileExtension } from "$/plugins/adapters/audio-file";
+import { audioFetchDialogAtom } from "$/states/dialogs";
 import styles from "./App.module.css";
 import DarkThemeDetector from "./components/DarkThemeDetector";
 import RibbonBar from "./components/RibbonBar";
 import { Sidebar } from "./components/Sidebar/index.tsx";
 import { TitleBar } from "./components/TitleBar";
-import { getFileExtension } from "$/application/lyrics";
-import { isAudioFileExtension } from "$/plugins/adapters/audio-file";
-import { audioFetchDialogAtom } from "$/states/dialogs";
 import { useFileOpener } from "./hooks/useFileOpener.ts";
 import AudioControls from "./modules/audio/components/index.tsx";
 import { useAudioFeedback } from "./modules/audio/hooks/useAudioFeedback.ts";
@@ -49,18 +49,19 @@ import { DragGhostRenderer } from "./modules/lyric-drag/DragGhostRenderer.tsx";
 import { SyncKeyBinding } from "./modules/lyric-editor/components/sync-keybinding.tsx";
 import { AutosaveManager } from "./modules/project/autosave/AutosaveManager.tsx";
 import { GlobalDragOverlay } from "./modules/project/modals/GlobalDragOverlay.tsx";
-import { getTauriStartupOpenedFile } from "./platform/files/TauriStartupFile.ts";
 import { showTouchSyncPanelAtom } from "./modules/settings/states/sync.ts";
+import { getTauriStartupOpenedFile } from "./platform/files/TauriStartupFile.ts";
 import { ensureFormatCommandsRegistered } from "./plugins/adapters/format-commands.ts";
 import { lyricFileFlow } from "./plugins/adapters/lyric-file-flow-host.ts";
 import { ensureBuiltinFormatsRegistered } from "./plugins/builtin/formats/index.ts";
 import { ensureBuiltinModesRegistered } from "./plugins/builtin/modes/index.tsx";
+import { factoryPluginsLoaded } from "./plugins/trusted/trusted-js-host.ts";
+import { useActiveMode } from "./plugins/ui/mode-host.ts";
 import { PreviewSession } from "./plugins/ui/PreviewSession.tsx";
 import { ThemeHost } from "./plugins/ui/ThemeHost.tsx";
-import { factoryPluginsLoaded } from "./plugins/trusted/trusted-js-host.ts";
 import { TrustedJsHost } from "./plugins/ui/TrustedJsHost.tsx";
-import { useActiveMode } from "./plugins/ui/mode-host.ts";
 import {
+	animationLevelAtom,
 	isDarkThemeAtom,
 	isGlobalFileDraggingAtom,
 	lyricLinesAtom,
@@ -333,6 +334,16 @@ function EditorApp() {
 }
 
 function App() {
+	const animationLevel = useAtomValue(animationLevelAtom);
+	useLayoutEffect(() => {
+		document.documentElement.dataset.animationLevel = animationLevel;
+		MotionGlobalConfig.skipAnimations = animationLevel === "off";
+		return () => {
+			delete document.documentElement.dataset.animationLevel;
+			MotionGlobalConfig.skipAnimations = false;
+		};
+	}, [animationLevel]);
+
 	useEffect(() => {
 		if (!import.meta.env.TAURI_ENV_PLATFORM) {
 			return;

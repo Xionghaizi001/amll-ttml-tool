@@ -221,7 +221,12 @@
 			"themeLight": "Light",
 			"themeDark": "Dark",
 			"themeAuto": "Auto",
-			"zoom": "Zoom"
+			"zoom": "Zoom",
+			"animation": "Animations",
+			"animationDesc": "All: enable all animations. Partial: disable context menu, dropdown menu, notification, and Ribbon Bar switching animations. Off: disable all animations.",
+			"animationAll": "All",
+			"animationPartial": "Partial",
+			"animationOff": "Off"
 		}
 	},
 	"topBar": {

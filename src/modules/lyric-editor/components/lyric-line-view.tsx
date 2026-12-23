@@ -52,6 +52,7 @@ import { editorDocumentWriteAtom } from "$/plugins/adapters/editor-document";
 import { toPluginWord } from "$/plugins/adapters/plugin-document";
 import { useRomanizationPredictor } from "$/plugins/adapters/romanization";
 import {
+	animationLevelAtom,
 	dragSourceAtom,
 	isDraggingGlobalAtom,
 	lyricLinesAtom,
@@ -109,7 +110,9 @@ export const LyricLineView: FC<{
 	const lineSelected = useAtomValue(lineSelectedAtom);
 	const editLyricLines = useSetAtom(editorDocumentWriteAtom);
 	const lyricLines = useAtomValue(lyricLinesAtom);
-	const visualizeTimestampUpdate = useAtomValue(visualizeTimestampUpdateAtom);
+	const animationLevel = useAtomValue(animationLevelAtom);
+	const visualizeTimestampUpdate =
+		useAtomValue(visualizeTimestampUpdateAtom) && animationLevel !== "off";
 	const showTimestamps = useAtomValue(showTimestampsAtom);
 	const showEndTimeAsDuration = useAtomValue(showEndTimeAsDurationAtom);
 	const toolMode = useAtomValue(toolModeAtom);

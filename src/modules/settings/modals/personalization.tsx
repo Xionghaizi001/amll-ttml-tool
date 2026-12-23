@@ -1,9 +1,20 @@
-import { DarkTheme24Regular, ZoomIn24Regular } from "@fluentui/react-icons";
+import {
+	DarkTheme24Regular,
+	SlideTransition24Regular,
+	ZoomIn24Regular,
+} from "@fluentui/react-icons";
 import { Flex, SegmentedControl, Select } from "@radix-ui/themes";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAtom } from "jotai";
 import { useTranslation } from "react-i18next";
-import { DarkMode, darkModeAtom, uiZoomAtom, uiZoomLevels } from "$/states/main";
+import {
+	type AnimationLevel,
+	animationLevelAtom,
+	DarkMode,
+	darkModeAtom,
+	uiZoomAtom,
+	uiZoomLevels,
+} from "$/states/main";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
 import {
 	SettingsSpectrogramCustomPalettePage,
@@ -30,8 +41,10 @@ export const SettingsPersonalizationTab = ({
 }) => {
 	const [darkMode, setDarkMode] = useAtom(darkModeAtom);
 	const [zoom, setZoom] = useAtom(uiZoomAtom);
+	const [animationLevel, setAnimationLevel] = useAtom(animationLevelAtom);
 	const { t } = useTranslation();
 	const zoomTitle = t("settings.personalization.zoom", "缩放");
+	const animationTitle = t("settings.personalization.animation", "动画效果");
 	const spectrogramTitle = t("settingsDialog.tab.spectrogram", "频谱图");
 
 	const subpageContent =
@@ -103,6 +116,33 @@ export const SettingsPersonalizationTab = ({
 											))}
 										</Select.Content>
 									</Select.Root>
+								}
+							/>
+							<SettingsRow
+								icon={<SlideTransition24Regular />}
+								title={animationTitle}
+								description={t(
+									"settings.personalization.animationDesc",
+									"全部：开启所有动画；部分：关闭上下文菜单、下拉菜单、通知浮窗和 Ribbon Bar 切换动画；关闭：关闭所有动画。",
+								)}
+								action={
+									<SegmentedControl.Root
+										aria-label={animationTitle}
+										value={animationLevel}
+										onValueChange={(value) =>
+											setAnimationLevel(value as AnimationLevel)
+										}
+									>
+										<SegmentedControl.Item value="all">
+											{t("settings.personalization.animationAll", "全部")}
+										</SegmentedControl.Item>
+										<SegmentedControl.Item value="partial">
+											{t("settings.personalization.animationPartial", "部分")}
+										</SegmentedControl.Item>
+										<SegmentedControl.Item value="off">
+											{t("settings.personalization.animationOff", "关闭")}
+										</SegmentedControl.Item>
+									</SegmentedControl.Root>
 								}
 							/>
 						</SettingsGroup>
