@@ -13,7 +13,7 @@ import {
 	Text,
 	TextField,
 } from "@radix-ui/themes";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Accordion } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,9 +29,15 @@ import {
 import { AudioRouteEditor } from "$/modules/settings/modals/AudioRouteEditor";
 import {
 	defaultAudioRouteAtom,
+	planAudioRoute,
 	processProviderAudioAtom,
 } from "$/plugins/trusted/audio-processors";
-import { fetchAudio } from "$/plugins/trusted/trusted-js-host-api";
+import {
+	type FetchedAudio,
+	fetchAudio,
+	finishAudioAcquisition,
+	toAudioFile,
+} from "$/plugins/trusted/audio-acquisition";
 import { audioFetchDialogAtom } from "$/states/dialogs";
 import { lyricLinesAtom } from "$/states/main";
 import styles from "./AudioFetchCenter.module.css";
@@ -97,9 +103,9 @@ export function AudioFetchCenter() {
 				maxWidth="1000px"
 				onInteractOutside={(event) => event.preventDefault()}
 			>
-				<AudioFetchPanel
-					initialFile={typeof dialog === "boolean" ? undefined : dialog}
-				/>
+				{dialog && (
+					<AudioFetchPanel initialFile={dialog === true ? undefined : dialog} />
+				)}
 			</Dialog.Content>
 		</Dialog.Root>
 	);
@@ -113,11 +119,11 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 	const providers = useAtomValue(audioProvidersAtom);
 	const preferences = useAtomValue(audioProviderPreferencesAtom);
 	const lyric = useAtomValue(lyricLinesAtom);
-	const [pending, setPending] = useState<{
-		file: File;
-		fromProvider: boolean;
-	} | null>(() =>
-		initialFile ? { file: initialFile, fromProvider: false } : null,
+	const setDialog = useSetAtom(audioFetchDialogAtom);
+	const operation = useRef<AbortController | null>(null);
+	useEffect(() => () => operation.current?.abort(), []);
+	const [pending, setPending] = useState<FetchedAudio | { file: File } | null>(
+		initialFile ? { file: initialFile } : null,
 	);
 	const { t } = useTranslation();
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -156,11 +162,28 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 		if (!pending || busy) return;
 		setBusy(true);
 		setError("");
+		const controller = new AbortController();
+		operation.current = controller;
+		const { signal } = controller;
 		try {
-			await lyricFileFlow.loadOpenedAudio(
-				pending.file,
-				pending.fromProvider && !includeProviders ? [] : route,
-			);
+			if ("providerId" in pending) {
+				const result = await finishAudioAcquisition(
+					pending,
+					planAudioRoute(includeProviders ? route : []),
+					signal,
+					async (file) => {
+						await lyricFileFlow.loadAudio(toAudioFile(file));
+						return { ok: true, value: null };
+					},
+				);
+				if (!result.ok) {
+					setError(result.error.message);
+					return;
+				}
+			} else {
+				await lyricFileFlow.loadOpenedAudio(pending.file, route, signal);
+			}
+			if (!signal.aborted) setDialog(false);
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : String(cause));
 		} finally {
@@ -171,7 +194,7 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 	const selectFile = (file?: File) => {
 		if (!file || busy) return;
 		setError("");
-		setPending({ file, fromProvider: false });
+		setPending({ file });
 	};
 
 	const loadFetched = async (
@@ -184,8 +207,11 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 		setBusy(true);
 		setPending(null);
 		setError("");
+		const controller = new AbortController();
+		operation.current = controller;
 		try {
 			const result = await fetchAudio({
+				signal: controller.signal,
 				source,
 				providerId,
 				quality: quality as
@@ -196,12 +222,7 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 				setError(result.error.message);
 				return;
 			}
-			setPending({
-				file: new File([result.file.data], result.file.name, {
-					type: result.file.type,
-				}),
-				fromProvider: true,
-			});
+			setPending(result);
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : String(cause));
 		} finally {
@@ -226,7 +247,7 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 			if (!name)
 				throw new Error(t("audioFetch.invalidPath", "曲库文件路径无效"));
 			const handle = await dir.getFileHandle(name);
-			setPending({ file: await handle.getFile(), fromProvider: false });
+			setPending({ file: await handle.getFile() });
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : String(cause));
 		} finally {

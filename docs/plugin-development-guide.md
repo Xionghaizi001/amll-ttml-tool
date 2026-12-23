@@ -213,6 +213,8 @@ host.menus.register({
 
 宿主会在 `menu.file`、`menu.edit`、`menu.tool`、`menu.help`、`context.lyricLine` 和 `context.lyricWord` 渲染菜单贡献。菜单文案取自命令的 `title`，显示受当前视图和 `when` 条件影响。Ribbon Bar 和侧栏分别使用 `views.registerRibbonBar` 与 `views.registerView`。
 
+执行 `audio.fetch`、`audio.acquire` 或 `audio.load` 的命令禁止挂入菜单。音源通过 [提供者注册](#8-音频与-bpm) 接入左下角的统一入口。只读取音频状态的命令不受此限制。
+
 `when` / `enablement` 支持 `!`、`&&`、`||`、`==`、`!=`、括号、单引号字符串、数字、布尔值。上下文包括 `mode`、`hasSelection`、`hasLineSelection`、`hasWordSelection`、`documentEmpty`、`audioLoaded`、`canUndo`、`canRedo`。未知标识符按不满足处理。
 
 ### `host.titleBarActions.register(input)`
@@ -426,12 +428,16 @@ useEffect(() => {
 | `getState()` | `const audio = host.audio.getState();` |
 | `onChanged(listener)` | `const sub = host.audio.onChanged(state => console.log(state.currentTimeMs));` |
 | `registerProvider(provider)` | `const sub = host.audio.registerProvider(provider);` |
+| `registerProcessor(processor)` | `const sub = host.audio.registerProcessor(processor);` |
 | `fetch(request)` | `const r = await host.audio.fetch({ source, quality: "标准", signal });` |
+| `acquire?(request)` | `const r = await host.audio.acquire?.({ source, steps: ["fetch", "load"], signal });` |
 | `load(file)` | `const r = await host.audio.load({ name: "song.flac", data: bytes, type: "audio/flac" });` |
 
 状态字段为 engineState、loaded、durationMs、currentTimeMs、playbackRate。时间字段单位为毫秒。没有 `audio.play/pause/seek` 或音频采样读取方法。
 
 `load` 与打开音频文件相同：替换当前音频，并把音频标签合并进文档元数据（作为宿主事务）。`name` 必须带宿主支持的音频后缀，`data` 为非空 `ArrayBuffer`，`type` 可选。解码完成后返回 `HostResult<null>`：参数不合法为 `invalid-params`，解码失败为 `internal`，插件卸载为 `cancelled`。不需要额外 capability。音频字节通常来自 `host.network.download` 或 `host.files`。
+
+#### 注册和选择音源
 
 在 `activate` 中注册音源提供者。`providerId` 须稳定且唯一，调用 `sub.dispose()` 可提前注销。下例中的 `downloadTrack` 由插件实现，接收 `{ source, quality, options, signal }`，异步返回 `TrustedJsAudioFetchResultV0`。
 
@@ -451,9 +457,72 @@ const sub = host.audio.registerProvider({
 
 `source` 可传 `{ kind: "platform-track", platformId: "com.example.music", trackId: "001" }` 或 `{ kind: "link", url: "https://music.example.com/song/001" }`。歌曲 ID 保留为字符串。HTTPS 链接按主机精确匹配，`pathPrefix` 可选。指定 `quality` 时只匹配支持该音质的提供者，指定 `providerId` 时只尝试该提供者。
 
-`options` 支持布尔项（`boolean`）和单选项（`select`，另传 `choices: [{ value, label }]`）。请求省略 `options` 时使用各项的 `defaultValue`，传入 `options: { cache: false }` 时整组替换，仅本次生效。不要在选项中传递凭证。
+`options` 支持布尔项（`boolean`）和单选项（`select`，另传 `choices: [{ value, label }]`）。宿主按选项 ID 依次取本次有效覆盖值、用户保存值、声明的 `defaultValue`。`options: { cache: false }` 仅覆盖本次的缓存选项。音质依次使用本次指定值、宿主偏好、提供者默认值。凭证由插件自行管理，文件名和错误信息不得包含带鉴权参数的 URL。
 
 `fetch` 只获取音频。成功后用 `await host.audio.load(r.file)` 加载，实际来源和提供者见 `r.source`、`r.providerId`。失败时读取 `r.error.category` 和 `r.error.retryable`，取消时类别为 `cancelled`。
+
+提供者成功时返回 `{ ok: true, source, providerId, file, attribution? }`，失败时返回 `{ ok: false, error: { category, message, retryable } }`。宿主排除禁用和不匹配的提供者，按用户首选、用户排序、`priority` 降序、ID 升序选择。同一请求中每个提供者最多尝试一次。
+
+- 只有未指定 `providerId`，且错误为 `unavailable`、`network`、`rate-limited` 或 `provider-error` 并标记 `retryable: true`，才会尝试下一候选。
+- `unsupported-source`、`not-found`、`authentication-required`、`invalid-audio` 和 `cancelled` 均停止获取。所有候选都失败时返回最后一次错误。
+
+#### 注册处理器和执行多步骤路由
+
+下例在激活时注册两个处理器。插件自行实现 `toWav` 和 `normalizeWav`，两者均按 `TrustedJsAudioProcessorV0["process"]` 签名返回完整的 WAV 文件。仅在用户发起操作时调用 `openTrack`。
+
+```ts
+const convert = `${pluginId}.convert`;
+const normalize = `${pluginId}.normalize`;
+host.audio.registerProcessor({
+  processorId: convert,
+  name: "转换为 WAV",
+  supports: { inputExtensions: ["flac", "mp3"], outputExtensions: ["wav"] },
+  process: toWav,
+});
+host.audio.registerProcessor({
+  processorId: normalize,
+  name: "音量归一化",
+  supports: { inputExtensions: ["wav"], outputExtensions: ["wav"] },
+  process: normalizeWav,
+});
+
+async function openTrack(signal: AbortSignal) {
+  if (!host.audio.acquire) throw new Error("当前宿主不支持指定音频处理路由");
+  const result = await host.audio.acquire({
+    source: { kind: "platform-track", platformId: "com.example.music", trackId: "001" },
+    steps: ["fetch", "process", "load"],
+    route: [convert, normalize],
+    signal,
+  });
+  if (!result.ok && result.failedStep === "process") {
+    console.warn(result.processorId, result.error.category, result.completedSteps);
+  }
+  return result;
+}
+```
+
+处理器 ID 稳定且唯一。输入、输出扩展名各至少一个，使用不带点的小写字符串。处理器选项沿用布尔和单选声明，ID 在处理器内唯一，单选默认值必须在候选中。当前路由传入 `kind: "file"` 的 `input.file` 和选项默认值。SDK 另定义了 `kind: "host-stream"`，用 `name`、可选 `type` 和一次性 `stream` 表示从头读取的编码音频。处理器应按 `kind` 区分输入。
+
+成功返回 `{ ok: true, file, metadata? }`。下一步接收上一步输出和原始 `source`、`providerId`（本地文件可缺省）。宿主不保存中间文件，也不向下一步传递处理器的 `metadata`。失败返回与提供者同形的错误，类别为 `unsupported-input`、`invalid-options`、`invalid-audio`、`cancelled` 或 `processor-error`。
+
+| `acquire` 的 `steps` | 行为 |
+| --- | --- |
+| 省略或 `["fetch"]` | 只获取文件，不处理、不加载 |
+| `["fetch", "load"]` | 按宿主处理范围应用默认路由，再加载 |
+| `["fetch", "process"]` | 返回路由的最终文件，保留当前会话 |
+| `["fetch", "process", "load"]` | 执行路由并加载最终文件 |
+
+只有包含 `"process"` 才能传入 `route`。显式数组覆盖本次顺序，重复 ID 逐次执行，空数组跳过处理。省略时按请求开始时的宿主设置执行。默认处理范围包括打开文件、插件 `load` 和提供者音频。用户将范围缩至「打开文件」后，仅拖放和文件选择器自动应用默认路由。单次显式路由仍然有效。
+
+`completedSteps` 只记录成功步骤。例如上例归一化失败时，记录为 `["fetch", { processorId: convert }]`。失败时按 `failedStep` 区分参数（`steps`）、获取（`fetch`）、处理（`process`）和加载（`load`）。参数和加载错误读取 `error.code`，获取和处理错误读取 `error.category`。处理器缺失、抛错或输出无效会停止路由，不自动重试或加载原文件。加载前失败不会替换会话。
+
+提供者和处理器均在插件卸载或注册句柄释放时注销。收到 `input.signal` 的中止事件后应停止下载或计算，取消未读完的流。取消会阻止后续回退、处理和加载，已开始的 `load` 不支持中断。
+
+#### 迁移旧音源菜单
+
+1. 将旧命令中的来源解析、授权检查和下载逻辑提取到提供者的 `fetch`。返回文件，由宿主负责处理与加载。保留独立的登录、退出和元数据功能。
+2. 在同一版本注册提供者并删除对应的 `host.menus.register` 与 `contributes.menus` 条目。仍需复用的内部命令可以调用 `acquire`。旧宿主缺少该方法时，若只需获取再加载，可在 `fetch` 成功且未取消后调用 `load`。
+3. 在统一入口检查来源匹配、音质、取消和加载，禁用插件后确认音源消失。逐个迁移其余插件。开发加载时检查菜单警告，正式构建和打包会拒绝可静态识别的违规菜单命令。
 
 ### `host.bpm`
 

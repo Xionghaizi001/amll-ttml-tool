@@ -21,7 +21,6 @@ import type {
 	HostOpenedFile,
 	TextFileSaverPort,
 } from "$/kernel/platform";
-import { audioFetchDialogAtom } from "$/states/dialogs";
 import { globalStore } from "$/states/store";
 import type { TTMLLyric, TTMLMetadata } from "$/types/ttml";
 import {
@@ -495,7 +494,9 @@ export class LyricFileFlow {
 	async loadOpenedAudio(
 		file: File,
 		route: readonly string[] = globalStore.get(defaultAudioRouteAtom),
+		signal: AbortSignal = new AbortController().signal,
 	): Promise<void> {
+		signal.throwIfAborted();
 		if (!route.length) return this.loadAudio(file);
 		const output = await processAudioFile(
 			{
@@ -504,8 +505,9 @@ export class LyricFileFlow {
 				data: await file.arrayBuffer(),
 			},
 			route,
-			new AbortController().signal,
+			signal,
 		);
+		signal.throwIfAborted();
 		await this.loadAudio(
 			new File([output.data], output.name, { type: output.type }),
 		);
@@ -516,7 +518,6 @@ export class LyricFileFlow {
 		const expectedRevision = this.ports.documents.getRevision();
 		const defaultAuthor = this.ports.getDefaultAuthor();
 		const metadata = await this.ports.loadAudio(file);
-		globalStore.set(audioFetchDialogAtom, false);
 		// The audio is loaded; a metadata merge conflict is logged, not a load failure.
 		try {
 			this.ports.documents.transact(

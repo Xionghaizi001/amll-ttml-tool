@@ -37,7 +37,7 @@
 | 侧栏、设置页、对话框、附加标记、词编辑器 | views.registerView、ui.openView / closeView | [视图](./plugin-development-guide.md#7-表单通知与视图) |
 | 自定义编辑模式和 Ribbon 项目 | views.registerMode、views.registerRibbonBar | [模式与 Ribbon](./plugin-development-guide.md#7-表单通知与视图) |
 | 复用多选、拖拽和右键菜单 | editor.useLineList / LineContextMenu | [编辑器](./plugin-development-guide.md#7-表单通知与视图) |
-| 播放状态、装载音频 | audio.getState / onChanged / load | [音频](./plugin-development-guide.md#8-音频与-bpm) |
+| 播放状态、音源接入、处理路由与装载 | audio.getState / onChanged / registerProvider / registerProcessor / fetch / acquire / load | [音频与旧菜单迁移](./plugin-development-guide.md#8-音频与-bpm) |
 | 节拍显示、输入和校准 | bpm.connect / setTapMode / getTapKeyLabel / applyCalibration / getState / onChanged / setScale / setFollowPlaybackRate / setShowBeatLines / tap / reset | [BPM 全部方法](./plugin-development-guide.md#8-音频与-bpm) |
 | 分词与设置 | segmentation.isKanaOnly / getConfig / setConfig / segmentText | [分词](./plugin-development-guide.md#9-分词与罗马音预测) |
 | 编辑器罗马音建议 | romanization.registerPredictor | [预测](./plugin-development-guide.md#9-分词与罗马音预测) |

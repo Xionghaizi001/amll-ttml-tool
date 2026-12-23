@@ -1,7 +1,8 @@
 import type { TrustedJsAudioProviderV0 } from "@amll-ttml-tool/plugin-sdk-js";
 import { expect, it, vi } from "vitest";
 import { audioProviderPreferencesAtom } from "$/plugins/trusted/audio-providers";
-import { defaultAudioRouteAtom } from "$/plugins/trusted/audio-processors";
+import { fetchAudio, finishAudioAcquisition, toAudioFile } from "$/plugins/trusted/audio-acquisition";
+import { defaultAudioRouteAtom, planAudioRoute } from "$/plugins/trusted/audio-processors";
 import { globalStore } from "$/states/store";
 import { createRealTrustedHost } from "./real-host-fixture";
 
@@ -92,6 +93,55 @@ it("uses the default route only for explicit processing and isolates per-request
 		expect(load).toHaveBeenCalledTimes(3);
 	} finally {
 		globalStore.set(defaultAudioRouteAtom, previous);
+		handle.dispose();
+	}
+});
+
+it("resumes a confirmed fetch with the same source, repeated steps and session output as acquire", async () => {
+	const loadAudio = vi.fn(async (_file: File) => {});
+	const { host: { audio }, handle } = createRealTrustedHost({
+		pluginId: "confirmation", ports: { loadAudio },
+	});
+	try {
+		const fetch = vi.fn(provider("music").fetch);
+		audio.registerProvider({ ...provider("music"), fetch });
+		const inputs: string[] = [];
+		audio.registerProcessor({
+			processorId: "edit", name: "Edit",
+			supports: { inputExtensions: ["mp3"], outputExtensions: ["mp3"] },
+			async process(input) {
+				if (input.kind !== "file") throw new Error("expected file");
+				expect(input).toMatchObject({ source, providerId: "music" });
+				inputs.push(input.file.name);
+				return { ok: true, file: { ...input.file, name: "edited-" + input.file.name } };
+			},
+		});
+		const route = ["edit", "edit"];
+		const pending = await fetchAudio({ source, providerId: "music" });
+		if (!pending.ok) throw new Error(pending.error.message);
+		expect(loadAudio).not.toHaveBeenCalled();
+		const confirm = (signal: AbortSignal) => finishAudioAcquisition(
+			pending, planAudioRoute(route), signal, async (file) => {
+				await loadAudio(toAudioFile(file));
+				return { ok: true, value: null };
+			},
+		);
+		await expect(confirm(AbortSignal.abort())).resolves.toMatchObject({
+			ok: false, failedStep: "process", error: { category: "cancelled" },
+		});
+		expect(inputs).toEqual([]);
+		const confirmed = await confirm(new AbortController().signal);
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(inputs).toEqual(["audio.mp3", "edited-audio.mp3"]);
+		expect(confirmed).toMatchObject({
+			ok: true, completedSteps: ["fetch", { processorId: "edit" }, { processorId: "edit" }, "load"],
+		});
+		await expect(audio.acquire!({ source, steps: ["fetch", "process", "load"], route }))
+			.resolves.toEqual(confirmed);
+		expect(loadAudio.mock.calls.map(([file]) => file.name)).toEqual([
+			"edited-edited-audio.mp3", "edited-edited-audio.mp3",
+		]);
+	} finally {
 		handle.dispose();
 	}
 });

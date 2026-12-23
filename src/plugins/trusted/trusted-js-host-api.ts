@@ -1,6 +1,7 @@
+import { cancelledAudioFetch, fetchAudio, finishAudioAcquisition, toAudioFile } from "./audio-acquisition";
 import { globalStore } from "$/states/store";
-import { planAudioRoute, processAudioFile, processProviderAudioAtom, defaultAudioRouteAtom, registerAudioProcessor, runAudioProcessor } from "./audio-processors";
-import { audioProviderPreferencesAtom, audioProvidersAtom, registerAudioProvider } from "./audio-providers";
+import { planAudioRoute, processAudioFile, processProviderAudioAtom, defaultAudioRouteAtom, registerAudioProcessor } from "./audio-processors";
+import { registerAudioProvider } from "./audio-providers";
 import type {
 	Capability,
 	EnablementContext,
@@ -23,13 +24,11 @@ import type {
 	TrustedJsRomanizationPredictorV0,
 	TrustedJsAudioStateV0,
 	TrustedJsAudioFileV0,
-	TrustedJsAudioFetchRequestV0,
-	TrustedJsAudioFetchResultV0,
 	TrustedJsBpmStateV0,
 	TrustedJsModeV0,
 	TrustedJsProjectInfoV0,
 } from "@amll-ttml-tool/plugin-sdk-js";
-import { fetchAudioFromProvider, resolveAudioProviderOptions, resolveAudioSource, TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
+import { TRUSTED_JS_SDK_VERSION } from "@amll-ttml-tool/plugin-sdk-js";
 import type { Disposable } from "$/kernel/commands";
 import type { TTMLLyric } from "$/types/ttml";
 import type { ExtensionScope } from "$/kernel/extensions";
@@ -161,65 +160,6 @@ export interface TrustedJsHostPorts {
 	/** Unique seed for ids of inserted lines/words; injectable for tests. */
 	createEditSeed?(pluginId: string): string;
 }
-
-const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
-	ok: false,
-	error: { category: "cancelled", message: "audio fetch cancelled", retryable: false },
-});
-
-export const fetchAudio = async (
-	request: TrustedJsAudioFetchRequestV0,
-): Promise<TrustedJsAudioFetchResultV0> => {
-	if (request.signal?.aborted) return cancelledAudioFetch();
-	const resolved = resolveAudioSource(request.source);
-	const prefs = globalStore.get(audioProviderPreferencesAtom);
-	const quality = request.quality ?? prefs?.quality;
-	const matching = resolved && globalStore.get(audioProvidersAtom).filter(({ id, enabled, provider }) =>
-		enabled && (request.providerId === undefined || id === request.providerId) &&
-		resolved.matches(provider),
-	);
-	if (!resolved || !matching?.length)
-		return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
-	const candidates = matching.filter(({ provider }) =>
-		quality === undefined || provider.supports.quality.includes(quality),
-	);
-	if (!candidates.length)
-		return { ok: false, error: { category: "unavailable", message: `No matching audio provider supports quality: ${quality}`, providerId: request.providerId, retryable: false } };
-	let last: TrustedJsAudioFetchResultV0 | undefined;
-	for (const { id, provider, signal: registration } of candidates) {
-		if (request.signal?.aborted) return cancelledAudioFetch();
-		if (!globalStore.get(audioProvidersAtom).some((entry) => entry.signal === registration && entry.enabled))
-			continue;
-		const signal = request.signal ? AbortSignal.any([request.signal, registration]) : registration;
-		const started = performance.now();
-		const failure = (error: Extract<TrustedJsAudioFetchResultV0, { ok: false }>["error"]) => {
-			console.debug("Audio fetch failed", {
-				providerId: id, category: error.category, elapsedMs: performance.now() - started,
-			});
-			return { ok: false as const, error: { ...error, providerId: id } };
-		};
-		try {
-			const result = await fetchAudioFromProvider(provider, {
-				source: { ...resolved.source },
-				quality,
-				options: resolveAudioProviderOptions(provider, request.options, prefs?.providerOptions?.[id]),
-				signal,
-			});
-			if (signal.aborted) return cancelledAudioFetch();
-			if (result.ok) {
-				if (!isValidAudioFile(result.file))
-					return failure({ category: "invalid-audio", message: "provider returned an invalid audio file", retryable: false });
-				return { ...result, source: resolved.source, providerId: id };
-			}
-			last = failure(result.error);
-			if (result.error.retryable !== true || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return last;
-		} catch {
-			if (signal.aborted) return cancelledAudioFetch();
-			return failure({ category: "provider-error", message: "audio provider failed", retryable: false });
-		}
-	}
-	return last ?? { ok: false, error: { category: "unavailable", message: "audio providers unavailable", retryable: true } };
-};
 
 export interface TrustedJsHostHandle {
 	host: TrustedJsHostV0;
@@ -449,30 +389,11 @@ export const createTrustedJsHost = (
 				const fetched = await host.audio.fetch(request);
 				if (!fetched.ok)
 					return { ...fetched, failedStep: "fetch", completedSteps: [] };
-				const completedSteps: ["fetch", ...{ processorId: string }[]] = ["fetch"];
-				let file = fetched.file;
-				for (const { id: processorId, entry } of plan) {
-					const result = await runAudioProcessor(entry, { ...fetched, file }, signal);
-					if (!result.ok)
-						return { ...result, failedStep: "process", processorId, completedSteps };
-					file = result.file;
-					completedSteps.push({ processorId });
-				}
-				if (process || shouldLoad) {
-					// Providers may reuse their file object across requests.
-					file = { ...file };
-					routedFiles.add(file);
-				}
-				if (!shouldLoad) return { ...fetched, file, completedSteps };
-				if (signal.aborted)
-					return {
-						ok: false, failedStep: "load", completedSteps,
-						error: { code: "cancelled", message: "audio acquisition cancelled before load" },
-					};
-				const loaded = await host.audio.load(file);
-				if (!loaded.ok)
-					return { ...loaded, failedStep: "load", completedSteps };
-				return { ...fetched, file, completedSteps: [...completedSteps, "load"] };
+				return finishAudioAcquisition(
+					fetched, plan, signal,
+					shouldLoad ? (file) => host.audio.load(file) : undefined,
+					process || shouldLoad ? routedFiles : undefined,
+				);
 			},
 			load: async (file) => {
 				const cancelled = {
@@ -498,11 +419,7 @@ export const createTrustedJsHost = (
 						if (route.length) file = await processAudioFile(file, route, lifecycle.signal);
 					}
 					if (lifecycle.signal.aborted) return cancelled;
-					await ports.loadAudio(
-						new File([file.data.slice(0)], file.name, {
-							type: file.type || "",
-						}),
-					);
+					await ports.loadAudio(toAudioFile(file));
 				} catch (error) {
 					if (lifecycle.signal.aborted) return cancelled;
 					return {
