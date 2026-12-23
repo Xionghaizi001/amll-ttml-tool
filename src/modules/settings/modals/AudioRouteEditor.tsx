@@ -2,13 +2,15 @@ import {
 	Add20Regular,
 	FolderOpen20Regular,
 	MusicNote220Regular,
-	Options20Regular,
 	Navigation20Regular,
+	Options20Regular,
 } from "@fluentui/react-icons";
-import { Flex, Select, Text, DropdownMenu, IconButton } from "@radix-ui/themes";
+import { DropdownMenu, Flex, IconButton, Select, Text } from "@radix-ui/themes";
 import { useAtomValue } from "jotai";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CommandMenuItem } from "$/components/TopMenu/CommandMenuItem";
+import { useLocalCommand } from "$/components/TopMenu/useLocalCommand";
 import { audioProcessorsAtom } from "$/plugins/trusted/audio-processors";
 import styles from "./SettingsDialog.module.css";
 import { SettingsGroup } from "./SettingsGroup";
@@ -28,6 +30,7 @@ export function AudioRouteEditor({
 }) {
 	const { t } = useTranslation();
 	const processors = useAtomValue(audioProcessorsAtom);
+	const commandPrefix = `core.audioRoute.${useId()}`;
 	const [menu, setMenu] = useState<number | null>(null);
 	const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
 	function reordered(from: number, to: number) {
@@ -37,6 +40,26 @@ export function AudioRouteEditor({
 	}
 	const items = drag ? reordered(drag.from, drag.to) : route;
 	const addLabel = t("settings.audio.addProcessor", "添加处理器");
+	const commandIds = {
+		add: `${commandPrefix}.add`,
+		moveUp: `${commandPrefix}.moveUp`,
+		moveDown: `${commandPrefix}.moveDown`,
+		remove: `${commandPrefix}.remove`,
+	};
+	useLocalCommand(commandIds.add, (args) => {
+		if (typeof args === "string") setRoute([...route, args]);
+	});
+	useLocalCommand(commandIds.moveUp, (args) => {
+		if (typeof args === "number" && args > 0)
+			setRoute(reordered(args, args - 1));
+	});
+	useLocalCommand(commandIds.moveDown, (args) => {
+		if (typeof args === "number" && args < route.length - 1)
+			setRoute(reordered(args, args + 1));
+	});
+	useLocalCommand(commandIds.remove, (args) => {
+		if (typeof args === "number") setRoute(route.filter((_, i) => i !== args));
+	});
 	return (
 		<SettingsGroup
 			title={
@@ -61,12 +84,9 @@ export function AudioRouteEditor({
 								</DropdownMenu.Item>
 							)}
 							{processors.map(({ id, processor }) => (
-								<DropdownMenu.Item
-									key={id}
-									onSelect={() => setRoute([...route, id])}
-								>
+								<CommandMenuItem key={id} commandId={commandIds.add} args={id}>
 									{processor.name}
-								</DropdownMenu.Item>
+								</CommandMenuItem>
 							))}
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
@@ -194,30 +214,27 @@ export function AudioRouteEditor({
 										</IconButton>
 									</DropdownMenu.Trigger>
 									<DropdownMenu.Content>
-										<DropdownMenu.Item
+										<CommandMenuItem
+											commandId={commandIds.moveUp}
+											args={position}
 											disabled={position === 0}
-											onSelect={() =>
-												setRoute(reordered(position, position - 1))
-											}
 										>
 											{t("settings.audio.moveUp", "上移")}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
+										</CommandMenuItem>
+										<CommandMenuItem
+											commandId={commandIds.moveDown}
+											args={position}
 											disabled={position === route.length - 1}
-											onSelect={() =>
-												setRoute(reordered(position, position + 1))
-											}
 										>
 											{t("settings.audio.moveDown", "下移")}
-										</DropdownMenu.Item>
-										<DropdownMenu.Item
+										</CommandMenuItem>
+										<CommandMenuItem
 											color="red"
-											onSelect={() =>
-												setRoute(route.filter((_, i) => i !== position))
-											}
+											commandId={commandIds.remove}
+											args={position}
 										>
 											{t("settings.audio.removeProcessor", "移除")}
-										</DropdownMenu.Item>
+										</CommandMenuItem>
 									</DropdownMenu.Content>
 								</DropdownMenu.Root>
 							)}

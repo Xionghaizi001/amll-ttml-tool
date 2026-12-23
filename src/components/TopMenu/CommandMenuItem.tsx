@@ -14,13 +14,21 @@ const logger = createLogger("CommandMenuItem");
 
 type Props = Omit<
 	ComponentProps<typeof DropdownMenu.Item>,
-	"onSelect" | "disabled" | "shortcut"
+	"onSelect" | "shortcut"
 > & {
 	commandId: string;
+	args?: unknown;
+	disabled?: boolean;
 	children: ReactNode;
 };
 
-export const CommandMenuItem = ({ commandId, children, ...props }: Props) => {
+export const CommandMenuItem = ({
+	commandId,
+	args,
+	disabled,
+	children,
+	...props
+}: Props) => {
 	const shortcut = useAtomValue(
 		getCommandById(commandId)?.atom ?? emptyKeysAtom,
 	);
@@ -37,11 +45,11 @@ export const CommandMenuItem = ({ commandId, children, ...props }: Props) => {
 		<DropdownMenu.Item
 			{...props}
 			onSelect={() => {
-				void commandRegistry.execute(commandId).catch((error) => {
+				void commandRegistry.execute(commandId, args).catch((error) => {
 					logger.error(`Failed to execute ${commandId}`, error);
 				});
 			}}
-			disabled={!enabled}
+			disabled={disabled || !enabled}
 			shortcut={shortcut.length > 0 ? formatKeyBindings(shortcut) : undefined}
 		>
 			{children}

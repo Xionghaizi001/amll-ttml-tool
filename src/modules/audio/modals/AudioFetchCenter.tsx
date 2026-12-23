@@ -15,29 +15,31 @@ import {
 } from "@radix-ui/themes";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Accordion } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { lyricFileFlow } from "$/plugins/adapters/lyric-file-flow-host";
+import { CommandMenuItem } from "$/components/TopMenu/CommandMenuItem";
+import { useLocalCommand } from "$/components/TopMenu/useLocalCommand";
 import {
 	type LibraryFolder,
 	openLibrary,
 } from "$/modules/settings/adapters/local-library";
-import {
-	audioProviderPreferencesAtom,
-	audioProvidersAtom,
-} from "$/plugins/trusted/audio-providers";
 import { AudioRouteEditor } from "$/modules/settings/modals/AudioRouteEditor";
-import {
-	defaultAudioRouteAtom,
-	planAudioRoute,
-	processProviderAudioAtom,
-} from "$/plugins/trusted/audio-processors";
+import { lyricFileFlow } from "$/plugins/adapters/lyric-file-flow-host";
 import {
 	type FetchedAudio,
 	fetchAudio,
 	finishAudioAcquisition,
 	toAudioFile,
 } from "$/plugins/trusted/audio-acquisition";
+import {
+	defaultAudioRouteAtom,
+	planAudioRoute,
+	processProviderAudioAtom,
+} from "$/plugins/trusted/audio-processors";
+import {
+	audioProviderPreferencesAtom,
+	audioProvidersAtom,
+} from "$/plugins/trusted/audio-providers";
 import { audioFetchDialogAtom } from "$/states/dialogs";
 import { lyricLinesAtom } from "$/states/main";
 import styles from "./AudioFetchCenter.module.css";
@@ -149,6 +151,7 @@ export function AudioFetchCenter() {
 }
 
 function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
+	const suggestionCommandId = `core.audioFetch.${useId()}.suggestion`;
 	const [route, setRoute] = useState(useAtomValue(defaultAudioRouteAtom));
 	const [includeProviders, setIncludeProviders] = useState(
 		useAtomValue(processProviderAudioAtom),
@@ -180,6 +183,18 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 		Record<string, string>
 	>({});
 	const [suggestionsOpen, setSuggestionsOpen] = useState<string | null>(null);
+	useLocalCommand(suggestionCommandId, (args) => {
+		if (
+			!args ||
+			typeof args !== "object" ||
+			!("platformKey" in args) ||
+			!("value" in args) ||
+			typeof args.platformKey !== "string" ||
+			typeof args.value !== "string"
+		)
+			return;
+		setPlatformInputs((all) => ({ ...all, [args.platformKey]: args.value }));
+	});
 	const libraryMatch = (() => {
 		if (!libraryQuery.trim()) return null;
 		const candidates = folders.flatMap((folder) =>
@@ -544,17 +559,16 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 																</DropdownMenu.Trigger>
 																<DropdownMenu.Content>
 																	{[...new Set(suggestions)].map((value) => (
-																		<DropdownMenu.Item
+																		<CommandMenuItem
 																			key={value}
-																			onSelect={() =>
-																				setPlatformInputs((all) => ({
-																					...all,
-																					[platform.key]: value,
-																				}))
-																			}
+																			commandId={suggestionCommandId}
+																			args={{
+																				platformKey: platform.key,
+																				value,
+																			}}
 																		>
 																			{value}
-																		</DropdownMenu.Item>
+																		</CommandMenuItem>
 																	))}
 																</DropdownMenu.Content>
 															</DropdownMenu.Root>
