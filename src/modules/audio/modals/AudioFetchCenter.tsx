@@ -95,6 +95,43 @@ function platformIdsFor(
 	];
 }
 
+function normalizeTitle(value: string) {
+	return value.toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+}
+
+function titleMatchScore(query: string, title: string) {
+	const normalizedQuery = normalizeTitle(query);
+	const normalizedTitle = normalizeTitle(title);
+	if (!normalizedQuery || !normalizedTitle) return 0;
+	if (normalizedTitle === normalizedQuery) return 3;
+	if (normalizedTitle.includes(normalizedQuery)) return 2;
+	if (normalizedQuery.includes(normalizedTitle)) return 1;
+	const previous = Array.from(
+		{ length: normalizedTitle.length + 1 },
+		(_, i) => i,
+	);
+	for (let row = 1; row <= normalizedQuery.length; row++) {
+		let diagonal = previous[0];
+		previous[0] = row;
+		for (let column = 1; column <= normalizedTitle.length; column++) {
+			const above = previous[column];
+			previous[column] = Math.min(
+				previous[column] + 1,
+				previous[column - 1] + 1,
+				diagonal +
+					(normalizedQuery[row - 1] === normalizedTitle[column - 1] ? 0 : 1),
+			);
+			diagonal = above;
+		}
+	}
+	if (
+		previous[normalizedTitle.length] <=
+		Math.max(1, Math.floor(normalizedQuery.length * 0.25))
+	)
+		return 0.5;
+	return 0;
+}
+
 export function AudioFetchCenter() {
 	const [dialog, setDialog] = useAtom(audioFetchDialogAtom);
 	return (
@@ -128,6 +165,11 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 	const { t } = useTranslation();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const [folders, setFolders] = useState<LibraryFolder[]>([]);
+	const [libraryQuery, setLibraryQuery] = useState(
+		lyric.metadata
+			.find((item) => item.key === "musicName")
+			?.value.find(Boolean) ?? "",
+	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [fileDragOver, setFileDragOver] = useState(false);
@@ -138,6 +180,31 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 		Record<string, string>
 	>({});
 	const [suggestionsOpen, setSuggestionsOpen] = useState<string | null>(null);
+	const libraryMatch = (() => {
+		if (!libraryQuery.trim()) return null;
+		const candidates = folders.flatMap((folder) =>
+			(
+				folder.tracks ??
+				folder.paths.map((path) => ({
+					path,
+					fileName: path.split("/").at(-1) ?? path,
+					title: (path.split("/").at(-1) ?? path).replace(/\.[^.]+$/, ""),
+				}))
+			).map((track) => ({
+				folder,
+				track,
+				score: Math.max(
+					titleMatchScore(libraryQuery, track.title),
+					titleMatchScore(libraryQuery, track.fileName.replace(/\.[^.]+$/, "")),
+				),
+			})),
+		);
+		return (
+			candidates
+				.filter(({ score }) => score > 0)
+				.sort((a, b) => b.score - a.score)[0] ?? null
+		);
+	})();
 
 	useEffect(() => {
 		let active = true;
@@ -360,26 +427,31 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 						<Accordion.Content className={styles.cardContent}>
 							<Flex direction="column" gap="2" mt="3">
 								{folders.length ? (
-									folders.map((folder) => (
-										<div key={folder.id}>
-											<Text size="2" weight="bold">
-												{folder.handle.name}
-											</Text>
-											<Flex wrap="wrap" gap="1" mt="1">
-												{folder.paths.map((path) => (
-													<Button
-														key={path}
-														size="1"
-														variant="soft"
-														disabled={busy}
-														onClick={() => loadLibraryFile(folder, path)}
-													>
-														{path.split("/").at(-1)}
-													</Button>
-												))}
-											</Flex>
-										</div>
-									))
+									<div className={styles.sourceInputRow}>
+										<TextField.Root
+											placeholder={t(
+												"audioFetch.searchLibrary",
+												"搜索本地曲库…",
+											)}
+											value={libraryQuery}
+											onChange={(event) => setLibraryQuery(event.target.value)}
+										/>
+										{libraryMatch && (
+											<Button
+												size="1"
+												variant="soft"
+												disabled={busy}
+												onClick={() =>
+													loadLibraryFile(
+														libraryMatch.folder,
+														libraryMatch.track.path,
+													)
+												}
+											>
+												{libraryMatch.track.title}
+											</Button>
+										)}
+									</div>
 								) : (
 									<Text size="2" color="gray">
 										{t(

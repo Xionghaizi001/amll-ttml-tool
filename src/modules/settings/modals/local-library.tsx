@@ -69,10 +69,11 @@ export function LocalLibrary() {
 						}
 					}
 				}
+				const indexed = await scanFolder(handle);
 				updated = {
 					id: id ?? crypto.randomUUID(),
 					handle,
-					paths: await scanFolder(handle),
+					...indexed,
 				};
 			}
 			const db = await openLibrary();
