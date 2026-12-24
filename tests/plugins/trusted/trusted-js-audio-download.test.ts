@@ -1,6 +1,10 @@
 import { MockTrustedJsHost } from "@amll-ttml-tool/plugin-sdk-js/testing";
 import { describe, expect, it, vi } from "vitest";
 import { createPluginNetworkPort } from "$/plugins/adapters/plugin-network";
+import {
+	type AudioFetchProgress,
+	fetchAudio,
+} from "$/plugins/trusted/audio-acquisition";
 import { createRealTrustedHost } from "./real-host-fixture";
 
 const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
@@ -101,5 +105,59 @@ describe("network.download", () => {
 		expect(mock.loadedAudio).toEqual([
 			{ name: "a.mp3", type: undefined, byteLength: 4 },
 		]);
+	});
+
+	it("forwards host.network.download progress to fetchAudio", async () => {
+		const port = createPluginNetworkPort({
+			isOffline: () => false,
+			fetch: async () =>
+				new Response(new Uint8Array([1, 2, 3, 4]), {
+					headers: { "content-length": "4", "content-type": "audio/mpeg" },
+				}),
+		});
+		const { host, handle } = createRealTrustedHost({
+			pluginId: "progress-test",
+			capabilities: ["network.http"],
+			networkDomains: ["example.com"],
+			ports: { network: port },
+		});
+		const disposable = host.audio.registerProvider({
+			providerId: "progress-test.provider",
+			name: "Progress Test",
+			supports: {
+				links: [{ host: "example.com" }],
+				quality: ["标准"],
+			},
+			async fetch() {
+				const res = await host.network.download({
+					url: "https://example.com/test.mp3",
+				});
+				if (!res.ok) throw new Error(res.error.message);
+				return {
+					ok: true,
+					source: { kind: "link", url: "https://example.com/test.mp3" },
+					providerId: "progress-test.provider",
+					file: { name: "test.mp3", type: "audio/mpeg", data: res.value.body },
+				};
+			},
+		});
+		const events: AudioFetchProgress[] = [];
+		try {
+			const result = await fetchAudio(
+				{
+					source: { kind: "link", url: "https://example.com/test.mp3" },
+					providerId: "progress-test.provider",
+					quality: "标准",
+				},
+				{ onProgress: (event) => events.push(event) },
+			);
+			expect(result.ok).toBe(true);
+			expect(events.length).toBeGreaterThan(0);
+			expect(events.at(-1)?.receivedBytes).toBe(4);
+			expect(events.at(-1)?.totalBytes).toBe(4);
+		} finally {
+			disposable.dispose();
+			handle.dispose();
+		}
 	});
 });

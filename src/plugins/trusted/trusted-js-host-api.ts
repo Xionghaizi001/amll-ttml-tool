@@ -1,4 +1,4 @@
-import { cancelledAudioFetch, fetchAudio, finishAudioAcquisition, toAudioFile } from "./audio-acquisition";
+import { cancelledAudioFetch, emitPluginDownloadProgress, fetchAudio, finishAudioAcquisition, toAudioFile } from "./audio-acquisition";
 import { globalStore } from "$/states/store";
 import { planAudioRoute, processAudioFile, processProviderAudioAtom, defaultAudioRouteAtom, registerAudioProcessor } from "./audio-processors";
 import { registerAudioProvider } from "./audio-providers";
@@ -637,7 +637,10 @@ export const createTrustedJsHost = (
 				ports.network.download(request, {
 					pluginId,
 					signal: lifecycle.signal,
-					onProgress: options?.onProgress,
+					onProgress: (receivedBytes, totalBytes) => {
+						emitPluginDownloadProgress(pluginId, receivedBytes, totalBytes);
+						options?.onProgress?.(receivedBytes, totalBytes);
+					},
 				}),
 			isOffline: () => ports.network.isOffline(),
 		},

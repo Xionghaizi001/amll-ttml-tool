@@ -27,6 +27,7 @@ import { AudioRouteEditor } from "$/modules/settings/modals/AudioRouteEditor";
 import { lyricFileFlow } from "$/plugins/adapters/lyric-file-flow-host";
 import { toast } from "$/plugins/adapters/notifications";
 import {
+	type AudioFetchProgress,
 	type FetchedAudio,
 	fetchAudio,
 	finishAudioAcquisition,
@@ -135,23 +136,81 @@ function titleMatchScore(query: string, title: string) {
 	return 0;
 }
 
+function formatDownloadSpeed(bytesPerSecond: number) {
+	if (bytesPerSecond < 1024) return `${Math.round(bytesPerSecond)} B/s`;
+	if (bytesPerSecond < 1024 * 1024)
+		return `${(bytesPerSecond / 1024).toFixed(1)} KB/s`;
+	return `${(bytesPerSecond / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
 export function AudioFetchCenter() {
 	const [dialog, setDialog] = useAtom(audioFetchDialogAtom);
+	const [fetchProgress, setFetchProgress] = useState<AudioFetchProgress | null>(
+		null,
+	);
+	useEffect(() => {
+		if (!dialog) setFetchProgress(null);
+	}, [dialog]);
 	return (
 		<Dialog.Root open={!!dialog} onOpenChange={setDialog}>
 			<Dialog.Content
+				className={styles.dialogContent}
 				maxWidth="1000px"
 				onInteractOutside={(event) => event.preventDefault()}
 			>
 				{dialog && (
-					<AudioFetchPanel initialFile={dialog === true ? undefined : dialog} />
+					<AudioFetchPanel
+						initialFile={dialog === true ? undefined : dialog}
+						onFetchProgress={setFetchProgress}
+					/>
+				)}
+				{fetchProgress && (
+					<div className={styles.progressContainer} aria-live="polite">
+						{fetchProgress.bytesPerSecond !== undefined && (
+							<span className={styles.speedLabel}>
+								{formatDownloadSpeed(fetchProgress.bytesPerSecond)}
+							</span>
+						)}
+						<div
+							className={styles.progressTrack}
+							role="progressbar"
+							aria-valuemin={0}
+							aria-valuemax={
+								fetchProgress.totalBytes && fetchProgress.totalBytes > 0
+									? fetchProgress.totalBytes
+									: undefined
+							}
+							aria-valuenow={
+								fetchProgress.totalBytes && fetchProgress.totalBytes > 0
+									? fetchProgress.receivedBytes
+									: undefined
+							}
+						>
+							{fetchProgress.totalBytes && fetchProgress.totalBytes > 0 ? (
+								<div
+									className={styles.progressBar}
+									style={{
+										width: `${Math.min(100, (fetchProgress.receivedBytes / fetchProgress.totalBytes) * 100)}%`,
+									}}
+								/>
+							) : (
+								<div className={styles.progressBarIndeterminate} />
+							)}
+						</div>
+					</div>
 				)}
 			</Dialog.Content>
 		</Dialog.Root>
 	);
 }
 
-function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
+function AudioFetchPanel({
+	initialFile,
+	onFetchProgress,
+}: {
+	initialFile?: File;
+	onFetchProgress: (progress: AudioFetchProgress | null) => void;
+}) {
 	const suggestionCommandId = `core.audioFetch.${useId()}.suggestion`;
 	const [route, setRoute] = useState(useAtomValue(defaultAudioRouteAtom));
 	const [includeProviders, setIncludeProviders] = useState(
@@ -292,15 +351,27 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 		setError("");
 		const controller = new AbortController();
 		operation.current = controller;
+		onFetchProgress({
+			receivedBytes: 0,
+			totalBytes: undefined,
+			bytesPerSecond: undefined,
+		});
 		try {
-			const result = await fetchAudio({
-				signal: controller.signal,
-				source,
-				providerId,
-				quality: quality as
-					| import("@amll-ttml-tool/plugin-sdk-js").TrustedJsAudioQualityV0
-					| undefined,
-			});
+			const result = await fetchAudio(
+				{
+					signal: controller.signal,
+					source,
+					providerId,
+					quality: quality as
+						| import("@amll-ttml-tool/plugin-sdk-js").TrustedJsAudioQualityV0
+						| undefined,
+				},
+				{
+					onProgress: (progress) => {
+						if (!controller.signal.aborted) onFetchProgress(progress);
+					},
+				},
+			);
 			if (!result.ok) {
 				setError(result.error.message);
 				toast.error(result.error.message);
@@ -310,6 +381,7 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 		} catch (cause) {
 			setError(cause instanceof Error ? cause.message : String(cause));
 		} finally {
+			onFetchProgress(null);
 			setBusy(false);
 		}
 	};

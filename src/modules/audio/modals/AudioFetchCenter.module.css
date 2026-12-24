@@ -1,7 +1,16 @@
+.dialogContent {
+	position: relative;
+	overflow: hidden;
+	padding: 0;
+}
+
 .panel {
 	display: grid;
 	grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 	gap: var(--space-3) var(--space-5);
+	padding: var(--dialog-content-padding, var(--space-5));
+	max-height: calc(100dvh - 64px);
+	overflow-y: auto;
 }
 
 .header {
@@ -279,4 +288,68 @@
 
 .qualitySelect {
 	min-width: 130px;
+}
+
+.progressContainer {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	pointer-events: none;
+	z-index: 1;
+}
+
+.speedLabel {
+	position: absolute;
+	right: var(--space-4);
+	bottom: calc(100% + 4px);
+	font-size: var(--font-size-1);
+	line-height: 1.2;
+	color: var(--gray-11);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.progressTrack {
+	position: relative;
+	width: 100%;
+	height: 4px;
+	background: var(--accent-a4);
+	overflow: hidden;
+}
+
+.progressBar {
+	height: 100%;
+	background: var(--accent-9);
+	transition: width 120ms linear;
+}
+
+.progressBarIndeterminate {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 40%;
+	background: var(--accent-9);
+	animation: indeterminateProgress 1.2s ease-in-out infinite;
+}
+
+@keyframes indeterminateProgress {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(350%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.progressBar,
+	.progressBarIndeterminate {
+		transition: none;
+		animation: none;
+	}
+	.progressBarIndeterminate {
+		width: 100%;
+		opacity: 0.6;
+	}
 }

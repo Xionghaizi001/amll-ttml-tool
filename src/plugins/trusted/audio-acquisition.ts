@@ -19,6 +19,50 @@ import {
 	getAudioQualityFallbackOrder,
 } from "./audio-providers";
 
+export interface AudioFetchProgress {
+	receivedBytes: number;
+	totalBytes: number | undefined;
+	/** Bytes per second, undefined until enough data/time has elapsed. */
+	bytesPerSecond: number | undefined;
+}
+
+type DownloadProgressListener = (
+	receivedBytes: number,
+	totalBytes: number | undefined,
+) => void;
+
+const downloadProgressListeners = new Map<string, Set<DownloadProgressListener>>();
+
+export function subscribePluginDownloadProgress(
+	pluginId: string,
+	listener: DownloadProgressListener,
+) {
+	let listeners = downloadProgressListeners.get(pluginId);
+	if (!listeners) {
+		listeners = new Set();
+		downloadProgressListeners.set(pluginId, listeners);
+	}
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+		if (listeners.size === 0) downloadProgressListeners.delete(pluginId);
+	};
+}
+
+export function emitPluginDownloadProgress(
+	pluginId: string,
+	receivedBytes: number,
+	totalBytes: number | undefined,
+) {
+	const listeners = downloadProgressListeners.get(pluginId);
+	if (!listeners) return;
+	for (const listener of listeners) {
+		try {
+			listener(receivedBytes, totalBytes);
+		} catch {}
+	}
+}
+
 export const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
 	ok: false,
 	error: { category: "cancelled", message: "audio fetch cancelled", retryable: false },
@@ -26,6 +70,7 @@ export const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
 
 export const fetchAudio = async (
 	request: TrustedJsAudioFetchRequestV0,
+	options?: { onProgress?: (progress: AudioFetchProgress) => void },
 ): Promise<TrustedJsAudioFetchResultV0> => {
 	if (request.signal?.aborted) return cancelledAudioFetch();
 	const resolved = resolveAudioSource(request.source);
@@ -48,7 +93,7 @@ export const fetchAudio = async (
 		if (!candidates.length) continue;
 		triedAnyTier = true;
 		let allUnavailable = true;
-		for (const { id, provider, signal: registration } of candidates) {
+		for (const { id, owner, provider, signal: registration } of candidates) {
 			if (request.signal?.aborted) return cancelledAudioFetch();
 			if (!globalStore.get(audioProvidersAtom).some((entry) => entry.signal === registration && entry.enabled))
 				continue;
@@ -60,6 +105,39 @@ export const fetchAudio = async (
 				});
 				return { ok: false as const, error: { ...error, providerId: id } };
 			};
+			let sampleTime = started;
+			let sampleBytes = 0;
+			let lastReceived = 0;
+			let smoothedSpeed: number | undefined;
+			const unsubscribe = options?.onProgress
+				? subscribePluginDownloadProgress(owner, (receivedBytes, totalBytes) => {
+						if (signal.aborted) return;
+						const now = performance.now();
+						if (receivedBytes < lastReceived) {
+							sampleTime = now;
+							sampleBytes = 0;
+							smoothedSpeed = undefined;
+						}
+						lastReceived = receivedBytes;
+						const elapsed = now - sampleTime;
+						if (elapsed >= 200) {
+							const instant = ((receivedBytes - sampleBytes) * 1000) / elapsed;
+							smoothedSpeed =
+								smoothedSpeed === undefined
+									? instant
+									: smoothedSpeed * 0.65 + instant * 0.35;
+							sampleTime = now;
+							sampleBytes = receivedBytes;
+						} else if (smoothedSpeed === undefined && now - started > 0 && receivedBytes > 0) {
+							smoothedSpeed = (receivedBytes * 1000) / (now - started);
+						}
+						options.onProgress?.({
+							receivedBytes,
+							totalBytes,
+							bytesPerSecond: smoothedSpeed,
+						});
+					})
+				: undefined;
 			try {
 				const result = await fetchAudioFromProvider(provider, {
 					source: { ...resolved.source },
@@ -91,6 +169,8 @@ export const fetchAudio = async (
 			} catch {
 				if (signal.aborted) return cancelledAudioFetch();
 				return failure({ category: "provider-error", message: "audio provider failed", retryable: false });
+			} finally {
+				unsubscribe?.();
 			}
 		}
 		if (!allUnavailable && last) return last;
