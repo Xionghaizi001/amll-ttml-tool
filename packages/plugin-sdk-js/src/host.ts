@@ -414,6 +414,31 @@ export function resolveAudioProviderOptions(
 	}));
 }
 
+export interface TrustedJsAudioTrackOptionsV0 {
+	/** Unique track identifier (must not be `"main"`). */
+	trackId: string;
+	/** Display name shown in the host audio mixer panel. */
+	name: string;
+	/** Initial track volume in `[0, 1]`. Defaults to `1`. */
+	volume?: number;
+}
+
+export interface TrustedJsAudioTrackStateV0 {
+	id: string;
+	name: string;
+	volume: number;
+	loaded: boolean;
+	durationMs: number;
+}
+
+export interface TrustedJsAudioTrackHandleV0 extends DisposableV0 {
+	readonly id: string;
+	getState(): TrustedJsAudioTrackStateV0;
+	setName(name: string): void;
+	setVolume(volume: number): void;
+	load(file: TrustedJsAudioFileV0): Promise<HostResult<null>>;
+}
+
 export interface TrustedJsAudioV0 {
 	getState(): TrustedJsAudioStateV0;
 	onChanged(listener: (state: TrustedJsAudioStateV0) => void): DisposableV0;
@@ -421,6 +446,10 @@ export interface TrustedJsAudioV0 {
 	registerProvider(provider: TrustedJsAudioProviderV0): DisposableV0;
 	/** Register without running. Disposed on handle release or plugin unload. */
 	registerProcessor(processor: TrustedJsAudioProcessorV0): DisposableV0;
+	/** Register a named audio track routed through the host mixer. */
+	registerTrack?(options: TrustedJsAudioTrackOptionsV0): TrustedJsAudioTrackHandleV0;
+	/** Read-only snapshot of all currently registered audio tracks. */
+	getTracks?(): TrustedJsAudioTrackStateV0[];
 	/** Fetch audio through the host's provider selection and fallback policy. */
 	fetch(request: TrustedJsAudioFetchRequestV0): Promise<TrustedJsAudioFetchResultV0>;
 	acquire?(request: TrustedJsAudioAcquireRequestV0): Promise<TrustedJsAudioAcquireResultV0>;

@@ -39,6 +39,11 @@ export const isAuditioningAtom = atom(false);
 export const audioErrorAtom = atom<string | null>(null);
 export const pcmDataReadyAtom = atom(false);
 
+export type { AudioTrackSnapshot } from "$/modules/audio/audio-mixer";
+export const audioTracksAtom = atom<
+	import("$/modules/audio/audio-mixer").AudioTrackSnapshot[]
+>([]);
+
 export type BpmTapMode = "off" | "key" | "spectrogram";
 export const bpmTapModeAtom = atom<BpmTapMode>("off");
 export const totalTapCountAtom = atom<number>(0);

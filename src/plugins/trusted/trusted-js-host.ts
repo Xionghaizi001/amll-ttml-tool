@@ -21,6 +21,8 @@ import { extensionRegistry } from "$/plugins/adapters/extension-host";
 import {
 	getHostProjectInfo,
 	getHostAudioState,
+	getHostAudioTracks,
+	registerHostAudioTrack,
  connectHostBpm, setHostBpmTapMode, getHostBpmTapKeyLabel, applyHostBpmCalibration,
 	subscribeHostAudioChanges,
 	getHostBpmState,
@@ -80,6 +82,8 @@ const trustedJsHostPorts: TrustedJsHostPorts = {
 	getProjectInfo: getHostProjectInfo,
 	getAudioState: getHostAudioState,
 	loadAudio: (file) => lyricFileFlow.loadAudio(file),
+	registerAudioTrack: registerHostAudioTrack,
+	getAudioTracks: getHostAudioTracks,
  connectBpm: connectHostBpm, setBpmTapMode: setHostBpmTapMode, getBpmTapKeyLabel: getHostBpmTapKeyLabel, applyBpmCalibration: applyHostBpmCalibration,
 	subscribeAudioChanges: subscribeHostAudioChanges,
 	getBpmState: getHostBpmState,

@@ -1,4 +1,9 @@
 import { jotaiAudioEngineHost } from "$/modules/audio/adapters/jotai-audio-engine-host";
+import {
+	AudioMixer,
+	type AudioTrackSnapshot,
+	type RegisterAudioTrackOptions,
+} from "$/modules/audio/audio-mixer";
 import type { AudioEngineHostPort } from "$/modules/audio/ports/audio-engine-host";
 import type { AudioRuntimePort } from "$/modules/audio/ports/audio-runtime";
 import {
@@ -14,10 +19,18 @@ import { createLogger } from "$/utils/logger";
 
 export const audioEngineLogger = createLogger("AudioEngine");
 
-export type { AudioTrackMetadata };
+export type {
+	AudioTrackMetadata,
+	AudioTrackSnapshot,
+	RegisterAudioTrackOptions,
+};
 
 export class AudioEngineWrapper extends EventTarget {
 	private engine: FFmpegAudioEngine;
+	private readonly trackEngines = new Map<string, FFmpegAudioEngine>();
+	private readonly trackLoadIds = new Map<string, number>();
+	private _mixer: AudioMixer | null = null;
+	private _mainGainNode: GainNode | null = null;
 	private loadId = 0;
 	private _audioTrackMetadata: AudioTrackMetadata = {
 		titles: [],
@@ -43,6 +56,24 @@ export class AudioEngineWrapper extends EventTarget {
 		this.gainNode.gain.value = 0.5;
 		this.gainNode.connect(this.ctx.destination);
 		return this.gainNode;
+	}
+
+	private get mainGain() {
+		if (this._mainGainNode) return this._mainGainNode;
+		this._mainGainNode = this.ctx.createGain();
+		this._mainGainNode.gain.value = 1;
+		this._mainGainNode.connect(this.gain);
+		return this._mainGainNode;
+	}
+
+	private get mixer() {
+		if (this._mixer) return this._mixer;
+		this._mixer = new AudioMixer(this.ctx, this.gain);
+		this._mixer.subscribe((tracks) => {
+			this.host.setTracks?.(tracks);
+			this.dispatchEvent(new Event("tracks-change"));
+		});
+		return this._mixer;
 	}
 	//#endregion
 
@@ -102,13 +133,16 @@ export class AudioEngineWrapper extends EventTarget {
 
 		this.engine = new FFmpegAudioEngine({
 			audioContext: this.ctx,
-			gainNode: this.gain,
+			gainNode: this.mainGain,
 			defaultAlgorithm: host.getStretchAlgorithm(),
 			assets: runtime.audioEngineAssets,
 		});
 
 		host.subscribeStretchAlgorithm((algorithm) => {
 			this.engine.algorithm = algorithm;
+			for (const trackEngine of this.trackEngines.values()) {
+				trackEngine.algorithm = algorithm;
+			}
 		});
 	}
 
@@ -180,13 +214,16 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 	set musicPlayBackRate(v: number) {
 		this.engine.tempo = v;
+		for (const trackEngine of this.trackEngines.values()) {
+			trackEngine.tempo = v;
+		}
 	}
 
 	get volume() {
-		return this.engine.volume;
+		return this.mixer.masterVolume;
 	}
 	set volume(v: number) {
-		this.engine.volume = v;
+		this.mixer.setMasterVolume(v);
 		this.dispatchEvent(new Event("volume-change"));
 	}
 
@@ -195,6 +232,9 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 	set algorithm(v: StretchAlgorithm) {
 		this.engine.algorithm = v;
+		for (const trackEngine of this.trackEngines.values()) {
+			trackEngine.algorithm = v;
+		}
 	}
 
 	get ctxCurrentTime() {
@@ -230,15 +270,27 @@ export class AudioEngineWrapper extends EventTarget {
 		}
 
 		this.engine.currentTime = targetTime;
+		for (const trackEngine of this.trackEngines.values()) {
+			trackEngine.currentTime = targetTime;
+		}
 	}
 
 	async resumeMusic() {
 		this.clearAuditionState();
-		await this.engine.play();
+		const currentTime = this.musicCurrentTime;
+		const playTasks: Promise<void>[] = [this.engine.play()];
+		for (const trackEngine of this.trackEngines.values()) {
+			trackEngine.currentTime = currentTime;
+			playTasks.push(trackEngine.play());
+		}
+		await Promise.all(playTasks);
 	}
 
 	pauseMusic() {
 		this.engine.pause();
+		for (const trackEngine of this.trackEngines.values()) {
+			trackEngine.pause();
+		}
 	}
 
 	/**
@@ -262,6 +314,110 @@ export class AudioEngineWrapper extends EventTarget {
 
 		this.engine.currentTime = startTimeInSeconds;
 		this.engine.play();
+		for (const trackEngine of this.trackEngines.values()) {
+			trackEngine.pauseAt = endTimeInSeconds;
+			trackEngine.currentTime = startTimeInSeconds;
+			void trackEngine.play();
+		}
+	}
+	//#endregion
+
+	//#region Multi-track Mixer APIs
+	registerTrack(options: RegisterAudioTrackOptions): AudioTrackSnapshot {
+		const channel = this.mixer.registerTrack(options);
+		return {
+			id: channel.id,
+			name: channel.name,
+			owner: channel.owner,
+			volume: channel.volume,
+			loaded: channel.loaded,
+			duration: channel.duration,
+		};
+	}
+
+	unregisterTrack(id: string): boolean {
+		this.trackLoadIds.delete(id);
+		const existing = this.trackEngines.get(id);
+		if (existing) {
+			existing.destroy();
+			this.trackEngines.delete(id);
+		}
+		return this.mixer.unregisterTrack(id);
+	}
+
+	setTrackName(id: string, name: string): void {
+		this.mixer.setTrackName(id, name);
+	}
+
+	setTrackVolume(id: string, volume: number): void {
+		this.mixer.setTrackVolume(id, volume);
+	}
+
+	getTracks(): AudioTrackSnapshot[] {
+		return this.mixer.getTrackSnapshots();
+	}
+
+	subscribeTracks(
+		listener: (tracks: AudioTrackSnapshot[]) => void,
+	): () => void {
+		return this.mixer.subscribe(listener);
+	}
+
+	async loadTrack(id: string, src: File): Promise<AudioTrackSnapshot> {
+		const channel = this.mixer.getTrack(id);
+		if (!channel) {
+			throw new Error(`Audio track not found: ${id}`);
+		}
+		const loadId = (this.trackLoadIds.get(id) ?? 0) + 1;
+		this.trackLoadIds.set(id, loadId);
+
+		const next = this.engine.createReplacement({ gainNode: channel.gainNode });
+		try {
+			await next.loadFile(src);
+			if (
+				this.trackLoadIds.get(id) !== loadId ||
+				this.mixer.getTrack(id) !== channel
+			) {
+				throw new Error("Track audio load superseded");
+			}
+		} catch (error) {
+			next.destroy();
+			throw error instanceof Error ? error : new Error(getErrorMessage(error));
+		}
+
+		const prev = this.trackEngines.get(id);
+		if (prev) {
+			prev.pause();
+			prev.destroy();
+		}
+
+		next.tempo = this.engine.tempo;
+		next.algorithm = this.engine.algorithm;
+		this.trackEngines.set(id, next);
+		this.mixer.setTrackMediaState(id, {
+			loaded: true,
+			duration: next.duration,
+		});
+
+		if (this.musicLoaded) {
+			next.currentTime = this.musicCurrentTime;
+		}
+		if (this.musicPlaying) {
+			await next.play();
+		}
+
+		const updated = this.mixer.getTrack(id);
+		if (!updated) {
+			throw new Error(`Audio track not found: ${id}`);
+		}
+		return {
+			id: updated.id,
+			name: updated.name,
+			owner: updated.owner,
+			volume: updated.volume,
+			loaded: updated.loaded,
+			duration: updated.duration,
+		};
 	}
 	//#endregion
 

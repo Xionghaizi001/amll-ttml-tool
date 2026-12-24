@@ -31,7 +31,7 @@ import {
 	Tooltip,
 } from "@radix-ui/themes";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { type FC, memo, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type FC, memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { audioFetchDialogAtom } from "$/states/dialogs";
 import { audioEngine } from "$/modules/audio/audio-engine";
@@ -45,6 +45,7 @@ import {
 import {
 	audioEngineStateAtom,
 	audioPlayingAtom,
+	audioTracksAtom,
 	currentDurationAtom,
 	playbackRateAtom,
 	stretchAlgorithmAtom,
@@ -152,6 +153,7 @@ export const AudioControls: FC = memo(() => {
 	const bpmScale = useAtomValue(bpmScaleAtom);
 	const bpmFollowRate = useAtomValue(bpmFollowPlaybackRateAtom);
 	const [audioPlaying, _setAudioPlaying] = useAtom(audioPlayingAtom);
+	const audioTracks = useAtomValue(audioTracksAtom);
 	const [volume, setVolume] = useAtom(volumeAtom);
 	const [playbackRate, setPlaybackRate] = useAtom(playbackRateAtom);
 	const currentBpm =
@@ -244,6 +246,33 @@ export const AudioControls: FC = memo(() => {
 										<Text wrap="nowrap" color="gray" size="1">
 											{(volume * 100).toFixed()}%
 										</Text>
+										{audioTracks.map((track) => (
+											<Fragment key={track.id}>
+												<Text
+													wrap="nowrap"
+													title={track.name}
+													style={{
+														maxWidth: "8em",
+														overflow: "hidden",
+														textOverflow: "ellipsis",
+													}}
+												>
+													{track.name}
+												</Text>
+												<Slider
+													min={0}
+													max={1}
+													value={[track.volume]}
+													step={0.01}
+													onValueChange={(v) =>
+														audioEngine.setTrackVolume(track.id, v[0])
+													}
+												/>
+												<Text wrap="nowrap" color="gray" size="1">
+													{(track.volume * 100).toFixed()}%
+												</Text>
+											</Fragment>
+										))}
 										<Text wrap="nowrap">
 											{t("audioPanel.playbackRate", "播放速度")}
 										</Text>

@@ -3,6 +3,7 @@ import {
 	audioEngineStateAtom,
 	audioErrorAtom,
 	audioPlayingAtom,
+	audioTracksAtom,
 	currentDurationAtom,
 	isAuditioningAtom,
 	loadedAudioAtom,
@@ -24,4 +25,5 @@ export const jotaiAudioEngineHost: AudioEngineHostPort = {
 	setDuration: (value) => globalStore.set(currentDurationAtom, value),
 	setError: (value) => globalStore.set(audioErrorAtom, value),
 	setLoadedAudio: (value) => globalStore.set(loadedAudioAtom, value),
+	setTracks: (tracks) => globalStore.set(audioTracksAtom, tracks),
 };

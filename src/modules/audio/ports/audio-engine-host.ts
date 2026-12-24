@@ -1,3 +1,4 @@
+import type { AudioTrackSnapshot } from "$/modules/audio/audio-mixer";
 import type { EngineState, StretchAlgorithm } from "$/modules/ffmpeg/types";
 
 export interface AudioEngineHostPort {
@@ -12,4 +13,5 @@ export interface AudioEngineHostPort {
 	setDuration(value: number): void;
 	setError(value: string | null): void;
 	setLoadedAudio(value: Blob): void;
+	setTracks?(tracks: AudioTrackSnapshot[]): void;
 }

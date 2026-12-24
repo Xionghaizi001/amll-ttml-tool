@@ -289,8 +289,12 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 	}
 
 	/** Separate decoder and queue, sharing only the assets and audio output. */
-	public createReplacement(): FFmpegAudioEngine {
-		const next = new FFmpegAudioEngine(this.config);
+	public createReplacement(
+		overrides?: Partial<Pick<EngineConfig, "gainNode">>,
+	): FFmpegAudioEngine {
+		const next = new FFmpegAudioEngine(
+			overrides ? { ...this.config, ...overrides } : this.config,
+		);
 		if (this.ffmpegWasmBlob && this.soundtouchWasmBuffer) {
 			next.ffmpegWasmBlob = this.ffmpegWasmBlob;
 			next.ffmpegWasmBlobUrl = URL.createObjectURL(this.ffmpegWasmBlob);

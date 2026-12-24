@@ -429,6 +429,8 @@ useEffect(() => {
 | `onChanged(listener)` | `const sub = host.audio.onChanged(state => console.log(state.currentTimeMs));` |
 | `registerProvider(provider)` | `const sub = host.audio.registerProvider(provider);` |
 | `registerProcessor(processor)` | `const sub = host.audio.registerProcessor(processor);` |
+| `registerTrack?(options)` | `const track = host.audio.registerTrack?.({ trackId: `${pluginId}.vocals`, name: "人声", volume: 0.8 });` |
+| `getTracks?()` | `const tracks = host.audio.getTracks?.() ?? [];` |
 | `fetch(request)` | `const r = await host.audio.fetch({ source, quality: "标准", signal });` |
 | `acquire?(request)` | `const r = await host.audio.acquire?.({ source, steps: ["fetch", "load"], signal });` |
 | `load(file)` | `const r = await host.audio.load({ name: "song.flac", data: bytes, type: "audio/flac" });` |
@@ -517,6 +519,36 @@ async function openTrack(signal: AbortSignal) {
 `completedSteps` 只记录成功步骤。例如上例归一化失败时，记录为 `["fetch", { processorId: convert }]`。失败时按 `failedStep` 区分参数（`steps`）、获取（`fetch`）、处理（`process`）和加载（`load`）。参数和加载错误读取 `error.code`，获取和处理错误读取 `error.category`。处理器缺失、抛错或输出无效会停止路由，不自动重试或加载原文件。加载前失败不会替换会话。
 
 提供者和处理器均在插件卸载或注册句柄释放时注销。收到 `input.signal` 的中止事件后应停止下载或计算，取消未读完的流。取消会阻止后续回退、处理和加载，已开始的 `load` 不支持中断。
+
+#### 注册和混音多条音轨
+
+插件可在运行时动态注册多条命名音轨，通过宿主内置混音器将它们与主音轨各自经过独立 `GainNode` 合并到主输出。已注册的音轨会自动出现在左下角音频入口面板（音符图标的悬停卡片）中，并附带独立的实时音量滑块。
+
+```ts
+const vocals = host.audio.registerTrack?.({
+  trackId: `${pluginId}.vocals`,
+  name: "人声",
+  volume: 0.8,
+});
+if (vocals) {
+  vocals.setName("主唱人声");
+  vocals.setVolume(0.6);
+  const result = await vocals.load({
+    name: "vocals.flac",
+    data: bytes,
+    type: "audio/flac",
+  });
+  if (!result.ok) console.warn(result.error.code, result.error.message);
+  console.log(vocals.getState());
+  // 提前注销并释放解码器与混音节点
+  vocals.dispose();
+}
+```
+
+- **参数与校验**：`trackId` 须为非空、全局唯一字符串，且不能使用保留 ID `"main"`；`name` 须为非空字符串（宿主会裁剪首尾空白）；`volume` 默认为 `1`，有效范围 `[0, 1]`。
+- **句柄方法**：`id`、`getState()`（返回 `{ id, name, volume, loaded, durationMs }`）、`setName(name)`、`setVolume(volume)`、`load(file)`（返回 `HostResult<null>`，错误码同 `host.audio.load`）和 `dispose()`。
+- **播放与混音行为**：各音轨共享主音轨的播放、暂停、跳转、倍速与拉伸算法；主音量滑块控制合并后的总输出音量，单轨滑块控制对应音轨的独立增益。
+- **生命周期**：调用 `track.dispose()` 或插件卸载时，宿主会自动停止并销毁该音轨对应的解码引擎、断开混音节点，并将其从左下角面板中移除。
 
 #### 迁移旧音源菜单
 

@@ -237,6 +237,10 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	private readonly localeListeners = new Set<(locale: string) => void>();
 	private readonly audioProviders = new Map<string, TrustedJsAudioProviderV0>();
 	private readonly audioProcessors = new Map<string, { processor: TrustedJsAudioProcessorV0 }>();
+	private readonly audioTracks = new Map<
+		string,
+		import("../host").TrustedJsAudioTrackStateV0
+	>();
 	private idSequence = 0;
 
 	constructor(private readonly options: MockTrustedJsHostOptions) {
@@ -374,6 +378,62 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 				if (this.audioProcessors.get(id) === entry) this.audioProcessors.delete(id);
 			} };
 		},
+		registerTrack: (options) => {
+			if (this.disposed) throw new Error("Plugin host is disposed");
+			const id = typeof options?.trackId === "string" ? options.trackId.trim() : "";
+			const name = typeof options?.name === "string" ? options.name.trim() : "";
+			if (!id || id === "main" || !name)
+				throw new Error("Invalid audio track declaration");
+			if (this.audioTracks.has(id))
+				throw new Error(`Audio track already registered: ${id}`);
+			const volume =
+				options.volume === undefined
+					? 1
+					: Math.max(0, Math.min(1, options.volume));
+			const state: import("../host").TrustedJsAudioTrackStateV0 = {
+				id,
+				name,
+				volume,
+				loaded: false,
+				durationMs: 0,
+			};
+			this.audioTracks.set(id, state);
+			const assertLive = () => {
+				if (this.disposed || this.audioTracks.get(id) !== state)
+					throw new Error(`Audio track is disposed: ${id}`);
+			};
+			return {
+				id,
+				getState: () => {
+					assertLive();
+					return clone(state);
+				},
+				setName: (nextName) => {
+					assertLive();
+					const trimmed = typeof nextName === "string" ? nextName.trim() : "";
+					if (!trimmed) throw new Error("Audio track name must be a non-empty string");
+					state.name = trimmed;
+				},
+				setVolume: (nextVolume) => {
+					assertLive();
+					if (!Number.isFinite(nextVolume))
+						throw new Error("Audio track volume must be a finite number");
+					state.volume = Math.max(0, Math.min(1, nextVolume));
+				},
+				load: async (file) => {
+					if (this.disposed || this.audioTracks.get(id) !== state)
+						return { ok: false, error: { code: "cancelled", message: `Audio track is disposed: ${id}` } };
+					if (!file?.name || !file.data || file.data.byteLength === 0)
+						return { ok: false, error: { code: "invalid-params", message: "Expected a non-empty ArrayBuffer and an audio file name" } };
+					state.loaded = true;
+					return { ok: true, value: null };
+				},
+				dispose: () => {
+					if (this.audioTracks.get(id) === state) this.audioTracks.delete(id);
+				},
+			};
+		},
+		getTracks: () => [...this.audioTracks.values()].map((t) => clone(t)),
 		registerProvider: (provider) => {
 			if (this.disposed) throw new Error("Plugin host is disposed");
 			if (!provider?.providerId || !provider.name || !provider.supports?.quality?.length || typeof provider.fetch !== "function")

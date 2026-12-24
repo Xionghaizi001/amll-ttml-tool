@@ -104,6 +104,18 @@ export interface TrustedJsHostPorts {
 	getAudioState(): TrustedJsAudioStateV0;
 	/** Open-audio path (decode + tag metadata merge); rejects when decoding fails. */
 	loadAudio(file: File): Promise<void>;
+	registerAudioTrack?(
+		owner: string,
+		options: import("@amll-ttml-tool/plugin-sdk-js").TrustedJsAudioTrackOptionsV0,
+	): {
+		id: string;
+		getState(): import("@amll-ttml-tool/plugin-sdk-js").TrustedJsAudioTrackStateV0;
+		setName(name: string): void;
+		setVolume(volume: number): void;
+		load(file: File): Promise<void>;
+		dispose(): void;
+	};
+	getAudioTracks?(): import("@amll-ttml-tool/plugin-sdk-js").TrustedJsAudioTrackStateV0[];
 	subscribeAudioChanges(
 		listener: (state: TrustedJsAudioStateV0) => void,
 	): () => void;
@@ -360,6 +372,73 @@ export const createTrustedJsHost = (
 				assertActive();
 				return track(registerAudioProcessor(pluginId, processor));
 			},
+			registerTrack: (options) => {
+				assertActive();
+				if (!ports.registerAudioTrack) {
+					throw new Error("Audio tracks are not supported by this host");
+				}
+				const handle = ports.registerAudioTrack(pluginId, options);
+				let disposed = false;
+				const dispose = () => {
+					if (disposed) return;
+					disposed = true;
+					handle.dispose();
+				};
+				const tracked = track(dispose);
+				return {
+					id: handle.id,
+					getState: () => {
+						assertActive();
+						return handle.getState();
+					},
+					setName: (name) => {
+						assertActive();
+						handle.setName(name);
+					},
+					setVolume: (volume) => {
+						assertActive();
+						handle.setVolume(volume);
+					},
+					load: async (file) => {
+						const cancelled = {
+							ok: false as const,
+							error: {
+								code: "cancelled" as const,
+								message: `Plugin ${pluginId} host is disposed`,
+							},
+						};
+						if (lifecycle.signal.aborted || disposed) return cancelled;
+						if (!isValidAudioFile(file)) {
+							return {
+								ok: false,
+								error: {
+									code: "invalid-params",
+									message:
+										"Expected a non-empty ArrayBuffer and an audio file name",
+								},
+							};
+						}
+						try {
+							await handle.load(toAudioFile(file));
+						} catch (error) {
+							if (lifecycle.signal.aborted || disposed) return cancelled;
+							return {
+								ok: false,
+								error: {
+									code: "internal",
+									message:
+										error instanceof Error ? error.message : String(error),
+								},
+							};
+						}
+						return lifecycle.signal.aborted || disposed
+							? cancelled
+							: { ok: true, value: null };
+					},
+					dispose: () => tracked.dispose(),
+				};
+			},
+			getTracks: () => ports.getAudioTracks?.() ?? [],
 			fetch: async (request) => {
 				assertActive();
 				if (!request?.source) return { ok: false, error: { category: "unsupported-source", message: "audio source is required", retryable: false } };

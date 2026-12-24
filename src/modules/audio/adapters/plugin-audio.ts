@@ -1,10 +1,12 @@
 import type {
 	TrustedJsAudioStateV0,
+	TrustedJsAudioTrackOptionsV0,
+	TrustedJsAudioTrackStateV0,
 	TrustedJsBpmStateV0,
 	TrustedJsBeatResultV0,
 	TrustedJsTapModeV0,
 } from "@amll-ttml-tool/plugin-sdk-js";
-import { audioEngine } from "$/modules/audio/audio-engine";
+import { audioEngine, type AudioTrackSnapshot } from "$/modules/audio/audio-engine";
 import {
 	audioEngineStateAtom,
 	currentDurationAtom,
@@ -23,6 +25,70 @@ import { SyncJudgeMode, syncJudgeModeAtom } from "$/modules/settings/states";
 import { keySyncNextAtom } from "$/states/keybindings";
 import { globalStore } from "$/states/store";
 import { registerKeyBindings, formatKeyBindings } from "$/utils/keybindings";
+
+const toPluginTrackState = (
+	track: AudioTrackSnapshot,
+): TrustedJsAudioTrackStateV0 => ({
+	id: track.id,
+	name: track.name,
+	volume: track.volume,
+	loaded: track.loaded,
+	durationMs: (track.duration * 1000) | 0,
+});
+
+export const getHostAudioTracks = (): TrustedJsAudioTrackStateV0[] =>
+	audioEngine.getTracks().map(toPluginTrackState);
+
+export const registerHostAudioTrack = (
+	owner: string,
+	options: TrustedJsAudioTrackOptionsV0,
+) => {
+	const created = audioEngine.registerTrack({
+		id: options.trackId,
+		name: options.name,
+		owner,
+		volume: options.volume,
+	});
+	const id = created.id;
+	let disposed = false;
+	const assertLive = () => {
+		if (disposed) throw new Error(`Audio track is disposed: ${id}`);
+	};
+	return {
+		id,
+		getState: () => {
+			assertLive();
+			const track = audioEngine.getTracks().find((item) => item.id === id);
+			if (!track) throw new Error(`Audio track not found: ${id}`);
+			return toPluginTrackState(track);
+		},
+		setName: (name: string) => {
+			assertLive();
+			audioEngine.setTrackName(id, name);
+		},
+		setVolume: (volume: number) => {
+			assertLive();
+			audioEngine.setTrackVolume(id, volume);
+		},
+		load: async (file: File) => {
+			assertLive();
+			await audioEngine.loadTrack(id, file);
+		},
+		dispose: () => {
+			if (disposed) return;
+			disposed = true;
+			audioEngine.unregisterTrack(id);
+		},
+	};
+};
+
+export const setHostAudioTrackVolume = (id: string, volume: number) => {
+	audioEngine.setTrackVolume(id, volume);
+};
+
+export const setHostAudioTrackName = (id: string, name: string) => {
+	audioEngine.setTrackName(id, name);
+};
 
 export const getHostAudioState = (): TrustedJsAudioStateV0 => ({
 	engineState: globalStore.get(audioEngineStateAtom),
