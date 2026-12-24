@@ -56,7 +56,12 @@ import {
 	spectrogramHeightAtom,
 	spectrogramHoverPxAtom,
 	spectrogramHoverTimeMsAtom,
+	spectrogramOverlayDistinctColorsAtom,
 } from "$/modules/spectrogram/states";
+import {
+	spectrogramOverlaysAtom,
+	toggleSpectrogramOverlayVisibility,
+} from "$/modules/spectrogram/states/overlays.ts";
 import { isDraggingAtom } from "$/modules/spectrogram/states/dnd.ts";
 import { selectedLinesAtom, showUnselectedLinesAtom } from "$/states/main.ts";
 import { msToTimestamp } from "$/utils/timestamp.ts";
@@ -67,6 +72,7 @@ import {
 	type ISpectrogramContext,
 	SpectrogramContext,
 } from "./SpectrogramContext.ts";
+import { SpectrogramOverlayLayer } from "./SpectrogramOverlayLayer.tsx";
 import { TileComponent } from "./TileComponent.tsx";
 import {
 	DEFAULT_RULER_HEIGHT,
@@ -91,6 +97,10 @@ export const AudioSpectrogram: FC = () => {
 		showUnselectedLinesAtom,
 	);
 	const [showBeatLines, setShowBeatLines] = useAtom(showBeatLinesAtom);
+	const spectrogramOverlays = useAtomValue(spectrogramOverlaysAtom);
+	const overlayDistinctColors = useAtomValue(
+		spectrogramOverlayDistinctColorsAtom,
+	);
 
 	const bpmView = useAtomValue(bpmSidebarViewAtom);
 	const isSpectrogramTapMode = useAtomValue(bpmTapModeAtom) === "spectrogram";
@@ -462,6 +472,20 @@ export const AudioSpectrogram: FC = () => {
 									{visibleTiles.map((tile) => (
 										<TileComponent key={tile.tileId} {...tile} />
 									))}
+									{spectrogramOverlays
+										.filter((overlay) => overlay.visible)
+										.map((overlay) => (
+											<SpectrogramOverlayLayer
+												key={overlay.id}
+												entry={overlay}
+												containerWidth={containerWidth}
+												gain={gain}
+												dataHeight={dataHeight}
+												zoom={zoom}
+												scrollLeft={scrollLeft}
+												container={scrollContainerRef.current}
+											/>
+										))}
 									<div
 										ref={playheadCursorRef}
 										className={styles.playheadCursor}
@@ -519,6 +543,47 @@ export const AudioSpectrogram: FC = () => {
 				</div>
 
 				<div className={`${styles.sidebar} ${styles.rightSidebar}`}>
+					{spectrogramOverlays.length > 0 && (
+						<>
+							{spectrogramOverlays.map((overlay) => (
+								<Tooltip key={overlay.id} content={overlay.name} side="left">
+									<IconButton
+										variant={overlay.visible ? "solid" : "outline"}
+										onClick={() =>
+											toggleSpectrogramOverlayVisibility(overlay.id)
+										}
+										aria-label={overlay.name}
+										aria-pressed={overlay.visible}
+										style={
+											overlayDistinctColors
+												? overlay.visible
+													? { backgroundColor: overlay.color, color: "#111" }
+													: {
+															borderColor: overlay.color,
+															color: overlay.color,
+														}
+												: undefined
+										}
+									>
+										<span className={styles.overlayToggleLabel}>
+											{overlayDistinctColors && (
+												<span
+													className={styles.overlayColorDot}
+													style={{
+														backgroundColor: overlay.visible
+															? "#111"
+															: overlay.color,
+													}}
+												/>
+											)}
+											{overlay.name.slice(0, 1)}
+										</span>
+									</IconButton>
+								</Tooltip>
+							))}
+							<div className={styles.sidebarDivider} />
+						</>
+					)}
 					{bpmView && (
 						<Tooltip
 							content={t("spectrogram.showBeatLines", "在频谱图上显示拍子")}

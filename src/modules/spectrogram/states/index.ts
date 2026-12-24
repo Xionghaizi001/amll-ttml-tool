@@ -27,6 +27,10 @@ export const showBeatLinesAtom = atomWithStorage(
 	"settings_showBeatLinesOnSpectrogram",
 	false,
 );
+export const spectrogramOverlayDistinctColorsAtom = atomWithStorage(
+	"settings_spectrogramOverlayDistinctColors",
+	true,
+);
 
 const icyBluePalette = {
 	id: "icy_blue",

@@ -9,6 +9,7 @@ export interface TileComponentProps {
 	height: number;
 	canvasWidth: number;
 	bitmap?: ImageBitmap;
+	overlay?: boolean;
 }
 
 export const TileComponent = memo(
@@ -19,6 +20,7 @@ export const TileComponent = memo(
 		height,
 		canvasWidth,
 		bitmap,
+		overlay = false,
 	}: TileComponentProps) => {
 		const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -54,7 +56,15 @@ export const TileComponent = memo(
 				style={{
 					left: `${left}px`,
 					width: `${width}px`,
-					backgroundColor: bitmap ? "transparent" : "var(--gray-3)",
+					backgroundColor:
+						overlay || bitmap ? "transparent" : "var(--gray-3)",
+					...(overlay
+						? {
+								mixBlendMode: "screen",
+								opacity: 0.78,
+								pointerEvents: "none",
+							}
+						: undefined),
 				}}
 			/>
 		);

@@ -17,6 +17,7 @@ let audioDuration: number = 0;
 let wasmInitialized: Promise<void> | null = null;
 let currentPalette: Uint8Array | null = null;
 let opfsAccessHandle: FileSystemSyncAccessHandle | null = null;
+let inMemoryPcm: Float32Array | null = null;
 let reusableBuffer = new Float32Array(441000);
 let initGeneration = 0;
 
@@ -82,6 +83,7 @@ ctx.onmessage = async (event) => {
 			audioSampleRate = msg.sampleRate;
 			audioDuration = msg.duration;
 			currentPalette = null;
+			inMemoryPcm = null;
 
 			try {
 				const opened = await openAudioCache(generation);
@@ -99,8 +101,22 @@ ctx.onmessage = async (event) => {
 			break;
 		}
 
+		case "INIT_PCM": {
+			initGeneration++;
+			if (opfsAccessHandle) {
+				opfsAccessHandle.close();
+				opfsAccessHandle = null;
+			}
+			audioSampleRate = msg.sampleRate;
+			audioDuration = msg.duration;
+			inMemoryPcm = msg.pcm;
+			ctx.postMessage({ type: "INIT_COMPLETE" });
+			break;
+		}
+
 		case "RELEASE":
 			initGeneration++;
+			inMemoryPcm = null;
 			if (opfsAccessHandle) {
 				opfsAccessHandle.close();
 				opfsAccessHandle = null;
@@ -115,7 +131,7 @@ ctx.onmessage = async (event) => {
 		case "GET_TILE": {
 			const { reqId, params } = msg;
 
-			if (!opfsAccessHandle || !audioSampleRate || !currentPalette) {
+			if ((!opfsAccessHandle && !inMemoryPcm) || !audioSampleRate || !currentPalette) {
 				ctx.postMessage({
 					type: "ERROR",
 					reqId,
@@ -142,29 +158,40 @@ ctx.onmessage = async (event) => {
 			}
 
 			try {
-				if (samplesToRead > reusableBuffer.length) {
-					reusableBuffer = new Float32Array(samplesToRead);
+				let audioSlice: Float32Array;
+				if (inMemoryPcm) {
+					const safeEnd = Math.min(endSample, inMemoryPcm.length);
+					if (startSample >= safeEnd) {
+						throw new Error("No data in PCM slice");
+					}
+					audioSlice = inMemoryPcm.subarray(startSample, safeEnd);
+				} else if (opfsAccessHandle) {
+					if (samplesToRead > reusableBuffer.length) {
+						reusableBuffer = new Float32Array(samplesToRead);
+					}
+
+					const byteOffset = startSample * 4;
+					const byteView = new Uint8Array(
+						reusableBuffer.buffer,
+						0,
+						samplesToRead * 4,
+					);
+
+					const bytesRead = opfsAccessHandle.read(byteView, { at: byteOffset });
+					const actualSamplesRead = bytesRead / 4;
+
+					if (actualSamplesRead === 0) {
+						throw new Error("No data read from OPFS");
+					}
+
+					audioSlice = new Float32Array(
+						reusableBuffer.buffer,
+						0,
+						actualSamplesRead,
+					);
+				} else {
+					throw new Error("Audio source not ready");
 				}
-
-				const byteOffset = startSample * 4;
-				const byteView = new Uint8Array(
-					reusableBuffer.buffer,
-					0,
-					samplesToRead * 4,
-				);
-
-				const bytesRead = opfsAccessHandle.read(byteView, { at: byteOffset });
-				const actualSamplesRead = bytesRead / 4;
-
-				if (actualSamplesRead === 0) {
-					throw new Error("No data read from OPFS");
-				}
-
-				const audioSlice = new Float32Array(
-					reusableBuffer.buffer,
-					0,
-					actualSamplesRead,
-				);
 
 				const FFT_SIZE = 1024;
 				const HOP_LENGTH = 64;

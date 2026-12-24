@@ -87,6 +87,14 @@ class SpectrogramWorkerClient {
 		this.worker.postMessage({ type: "INIT", sampleRate, duration });
 	}
 
+	public initPcm(sampleRate: number, duration: number, pcm: Float32Array) {
+		const copy = pcm.slice();
+		this.worker.postMessage(
+			{ type: "INIT_PCM", sampleRate, duration, pcm: copy },
+			[copy.buffer],
+		);
+	}
+
 	public releaseAudio() {
 		this.worker.postMessage({ type: "RELEASE" });
 	}
@@ -101,11 +109,18 @@ class SpectrogramWorkerClient {
 	}
 }
 
+export interface SpectrogramPcmSource {
+	sampleRate: number;
+	duration: number;
+	pcm: Float32Array;
+}
+
 export const useSpectrogramWorker = (
 	pcmDataReady: boolean,
 	durationInMs: number,
 	paletteData: Uint8Array,
 	runtime: AudioRuntimePort = browserAudioRuntime,
+	pcmSource?: SpectrogramPcmSource,
 ) => {
 	const clientRef = useRef<SpectrogramWorkerClient | null>(null);
 	const [isWorkerReady, setIsWorkerReady] = useState(false);
@@ -145,8 +160,16 @@ export const useSpectrogramWorker = (
 			tileCache.current.clear();
 			activeRequests.current.clear();
 
-			const durationInSeconds = durationInMs / 1000;
-			clientRef.current.initAudio(44100, durationInSeconds);
+			if (pcmSource) {
+				clientRef.current.initPcm(
+					pcmSource.sampleRate,
+					pcmSource.duration,
+					pcmSource.pcm,
+				);
+			} else {
+				const durationInSeconds = durationInMs / 1000;
+				clientRef.current.initAudio(44100, durationInSeconds);
+			}
 
 			if (paletteDataRef.current) {
 				clientRef.current.setPalette(paletteDataRef.current);
@@ -155,7 +178,7 @@ export const useSpectrogramWorker = (
 			setIsWorkerReady(false);
 			clientRef.current.releaseAudio();
 		}
-	}, [pcmDataReady, durationInMs]);
+	}, [pcmDataReady, durationInMs, pcmSource]);
 
 	const requestTileIfNeeded = useCallback(
 		async (params: TileGenerationParams) => {

@@ -71,6 +71,14 @@ export function getGreenColor(value: number): [number, number, number] {
 	return hslToRgb(h, s, l);
 }
 
+export function generateOverlayPalette(hue: number): Uint8Array {
+	return generatePalette((value) => {
+		const v = Math.max(0.0, Math.min(value, 1.0));
+		const l = Math.min(0.65, v * 0.72);
+		return hslToRgb(((hue % 360) + 360) % 360, 0.9, l);
+	});
+}
+
 export function generatePalette(
 	colorFn: (value: number) => [number, number, number],
 ): Uint8Array {

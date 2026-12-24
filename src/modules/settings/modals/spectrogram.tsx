@@ -1,8 +1,9 @@
-import { Add24Regular, Color24Regular } from "@fluentui/react-icons";
+import { Add24Regular, Color24Regular, Layer24Regular } from "@fluentui/react-icons";
 import {
 	Button,
 	Flex,
 	IconButton,
+	Switch,
 	Text,
 	TextField,
 	Tooltip,
@@ -14,6 +15,7 @@ import {
 	customPaletteStopsAtom,
 	predefinedPalettes,
 	selectedPaletteIdAtom,
+	spectrogramOverlayDistinctColorsAtom,
 } from "$/modules/spectrogram/states";
 import styles from "./SettingsDialog.module.css";
 import { SettingsRow } from "./SettingsGroup";
@@ -41,44 +43,68 @@ export const SettingsSpectrogramPalettePage = ({
 	const [selectedPaletteId, setSelectedPaletteId] = useAtom(
 		selectedPaletteIdAtom,
 	);
+	const [overlayDistinctColors, setOverlayDistinctColors] = useAtom(
+		spectrogramOverlayDistinctColorsAtom,
+	);
 
 	return (
-		<SettingsRow
-			icon={<Color24Regular />}
-			title={t("settings.spectrogram.palette", "配色方案")}
-			action={
-				<div className={styles.paletteButtonRow}>
-					{predefinedPalettes.map((palette) => (
-						<Tooltip key={palette.id} content={palette.name}>
-							<button
-								type="button"
-								className={styles.paletteButton}
-								data-active={selectedPaletteId === palette.id || undefined}
-								onClick={() => setSelectedPaletteId(palette.id)}
-								aria-label={palette.name}
+		<>
+			<SettingsRow
+				icon={<Color24Regular />}
+				title={t("settings.spectrogram.palette", "配色方案")}
+				action={
+					<div className={styles.paletteButtonRow}>
+						{predefinedPalettes.map((palette) => (
+							<Tooltip key={palette.id} content={palette.name}>
+								<button
+									type="button"
+									className={styles.paletteButton}
+									data-active={selectedPaletteId === palette.id || undefined}
+									onClick={() => setSelectedPaletteId(palette.id)}
+									aria-label={palette.name}
+								>
+									<span
+										className={styles.palettePreview}
+										style={{
+											backgroundImage: paletteToGradient(palette.data),
+										}}
+									/>
+								</button>
+							</Tooltip>
+						))}
+						<Tooltip content={t("settings.spectrogram.paletteCustom", "自定义")}>
+							<IconButton
+								variant={selectedPaletteId === "custom" ? "soft" : "outline"}
+								aria-label={t("settings.spectrogram.paletteCustom", "自定义")}
+								onClick={() => {
+									setSelectedPaletteId("custom");
+									onOpenCustomPalette();
+								}}
 							>
-								<span
-									className={styles.palettePreview}
-									style={{ backgroundImage: paletteToGradient(palette.data) }}
-								/>
-							</button>
+								<Add24Regular />
+							</IconButton>
 						</Tooltip>
-					))}
-					<Tooltip content={t("settings.spectrogram.paletteCustom", "自定义")}>
-						<IconButton
-							variant={selectedPaletteId === "custom" ? "soft" : "outline"}
-							aria-label={t("settings.spectrogram.paletteCustom", "自定义")}
-							onClick={() => {
-								setSelectedPaletteId("custom");
-								onOpenCustomPalette();
-							}}
-						>
-							<Add24Regular />
-						</IconButton>
-					</Tooltip>
-				</div>
-			}
-		/>
+					</div>
+				}
+			/>
+			<SettingsRow
+				icon={<Layer24Regular />}
+				title={t(
+					"settings.spectrogram.overlayDistinctColors",
+					"多音轨频谱图区分配色",
+				)}
+				description={t(
+					"settings.spectrogram.overlayDistinctColorsDesc",
+					"开启时为不同音轨叠加层分配独立配色（人声/伴奏、左/右声道仍共用同色）；关闭时统一使用当前主配色方案。",
+				)}
+				action={
+					<Switch
+						checked={overlayDistinctColors}
+						onCheckedChange={setOverlayDistinctColors}
+					/>
+				}
+			/>
+		</>
 	);
 };
 

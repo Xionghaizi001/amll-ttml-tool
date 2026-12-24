@@ -431,12 +431,23 @@ export interface TrustedJsAudioTrackStateV0 {
 	durationMs: number;
 }
 
+export interface TrustedJsAudioTrackSpectrogramOptionsV0 {
+	/** Display name shown on the spectrogram overlay toggle button. Defaults to the track's current name. */
+	name?: string;
+	/** Optional audio file to analyze. Defaults to the audio file loaded into this track. */
+	file?: TrustedJsAudioFileV0;
+}
+
 export interface TrustedJsAudioTrackHandleV0 extends DisposableV0 {
 	readonly id: string;
 	getState(): TrustedJsAudioTrackStateV0;
 	setName(name: string): void;
 	setVolume(volume: number): void;
 	load(file: TrustedJsAudioFileV0): Promise<HostResult<null>>;
+	/** Generates a spectrogram overlay for this track in the host spectrogram view. */
+	generateSpectrogram?(
+		options?: TrustedJsAudioTrackSpectrogramOptionsV0,
+	): Promise<HostResult<null>>;
 }
 
 export interface TrustedJsAudioV0 {

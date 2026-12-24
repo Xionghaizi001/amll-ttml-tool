@@ -428,6 +428,20 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 					state.loaded = true;
 					return { ok: true, value: null };
 				},
+				generateSpectrogram: async (specOptions) => {
+					if (this.disposed || this.audioTracks.get(id) !== state)
+						return { ok: false, error: { code: "cancelled", message: `Audio track is disposed: ${id}` } };
+					if (
+						specOptions?.file !== undefined &&
+						(!specOptions.file.name ||
+							!specOptions.file.data ||
+							specOptions.file.data.byteLength === 0)
+					)
+						return { ok: false, error: { code: "invalid-params", message: "Expected a non-empty ArrayBuffer and an audio file name" } };
+					if (!specOptions?.file && !state.loaded)
+						return { ok: false, error: { code: "invalid-params", message: "No audio file loaded for this track" } };
+					return { ok: true, value: null };
+				},
 				dispose: () => {
 					if (this.audioTracks.get(id) === state) this.audioTracks.delete(id);
 				},

@@ -539,16 +539,20 @@ if (vocals) {
     type: "audio/flac",
   });
   if (!result.ok) console.warn(result.error.code, result.error.message);
+  // 可选：为该音轨生成频谱图并叠加到宿主频谱图视图
+  const spec = await vocals.generateSpectrogram?.({ name: "人声频谱" });
+  if (spec && !spec.ok) console.warn(spec.error.code, spec.error.message);
   console.log(vocals.getState());
-  // 提前注销并释放解码器与混音节点
+  // 提前注销并释放解码器、混音节点与对应频谱图叠加层
   vocals.dispose();
 }
 ```
 
 - **参数与校验**：`trackId` 须为非空、全局唯一字符串，且不能使用保留 ID `"main"`；`name` 须为非空字符串（宿主会裁剪首尾空白）；`volume` 默认为 `1`，有效范围 `[0, 1]`。
-- **句柄方法**：`id`、`getState()`（返回 `{ id, name, volume, loaded, durationMs }`）、`setName(name)`、`setVolume(volume)`、`load(file)`（返回 `HostResult<null>`，错误码同 `host.audio.load`）和 `dispose()`。
+- **句柄方法**：`id`、`getState()`（返回 `{ id, name, volume, loaded, durationMs }`）、`setName(name)`、`setVolume(volume)`、`load(file)`（返回 `HostResult<null>`，错误码同 `host.audio.load`）、`generateSpectrogram?(options)`（`options.name` 指定叠加频谱图显示名称，默认沿用音轨名；`options.file` 可选，默认使用该音轨最近 `load` 的音频文件）和 `dispose()`。
 - **播放与混音行为**：各音轨共享主音轨的播放、暂停、跳转、倍速与拉伸算法；主音量滑块控制合并后的总输出音量，单轨滑块控制对应音轨的独立增益。
-- **生命周期**：调用 `track.dispose()` 或插件卸载时，宿主会自动停止并销毁该音轨对应的解码引擎、断开混音节点，并将其从左下角面板中移除。
+- **频谱图叠加**：当存在插件生成的音轨频谱图时，宿主频谱图组件右侧栏会在原有按钮上方以分隔线隔开，为每份频谱图显示独立的开关按钮（悬停显示自定义名称），点击可在轨道上叠加或取消叠加显示。
+- **生命周期**：调用 `track.dispose()` 或插件卸载时，宿主会自动停止并销毁该音轨对应的解码引擎、断开混音节点、清理对应的频谱图叠加层，并将其从左下角面板与频谱图右侧栏移除。
 
 #### 迁移旧音源菜单
 

@@ -113,6 +113,10 @@ export interface TrustedJsHostPorts {
 		setName(name: string): void;
 		setVolume(volume: number): void;
 		load(file: File): Promise<void>;
+		generateSpectrogram?(options?: {
+			name?: string;
+			file?: File;
+		}): Promise<void>;
 		dispose(): void;
 	};
 	getAudioTracks?(): import("@amll-ttml-tool/plugin-sdk-js").TrustedJsAudioTrackStateV0[];
@@ -420,6 +424,72 @@ export const createTrustedJsHost = (
 						}
 						try {
 							await handle.load(toAudioFile(file));
+						} catch (error) {
+							if (lifecycle.signal.aborted || disposed) return cancelled;
+							return {
+								ok: false,
+								error: {
+									code: "internal",
+									message:
+										error instanceof Error ? error.message : String(error),
+								},
+							};
+						}
+						return lifecycle.signal.aborted || disposed
+							? cancelled
+							: { ok: true, value: null };
+					},
+					generateSpectrogram: async (specOptions) => {
+						const cancelled = {
+							ok: false as const,
+							error: {
+								code: "cancelled" as const,
+								message: `Plugin ${pluginId} host is disposed`,
+							},
+						};
+						if (lifecycle.signal.aborted || disposed) return cancelled;
+						if (!handle.generateSpectrogram) {
+							return {
+								ok: false,
+								error: {
+									code: "internal",
+									message: "Track spectrogram generation is not supported",
+								},
+							};
+						}
+						if (
+							specOptions?.file !== undefined &&
+							!isValidAudioFile(specOptions.file)
+						) {
+							return {
+								ok: false,
+								error: {
+									code: "invalid-params",
+									message:
+										"Expected a non-empty ArrayBuffer and an audio file name",
+								},
+							};
+						}
+						if (
+							specOptions?.name !== undefined &&
+							(typeof specOptions.name !== "string" ||
+								!specOptions.name.trim())
+						) {
+							return {
+								ok: false,
+								error: {
+									code: "invalid-params",
+									message: "Spectrogram name must be a non-empty string",
+								},
+							};
+						}
+						try {
+							await handle.generateSpectrogram({
+								name: specOptions?.name,
+								file: specOptions?.file
+									? toAudioFile(specOptions.file)
+									: undefined,
+							});
 						} catch (error) {
 							if (lifecycle.signal.aborted || disposed) return cancelled;
 							return {

@@ -10,6 +10,12 @@ export interface TileGenerationParams {
 
 export type WorkerRequest =
 	| { type: "INIT"; sampleRate: number; duration: number }
+	| {
+			type: "INIT_PCM";
+			sampleRate: number;
+			duration: number;
+			pcm: Float32Array;
+	  }
 	| { type: "RELEASE" }
 	| { type: "SET_PALETTE"; palette: Uint8Array }
 	| { type: "GET_TILE"; reqId: number; params: TileGenerationParams };

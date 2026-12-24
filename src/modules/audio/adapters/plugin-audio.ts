@@ -21,6 +21,11 @@ import {
 	totalTapCountAtom,
 } from "$/modules/audio/states";
 import { showBeatLinesAtom } from "$/modules/spectrogram/states";
+import {
+	registerSpectrogramOverlay,
+	unregisterSpectrogramOverlaysByTrack,
+} from "$/modules/spectrogram/states/overlays";
+import { decodeAudioFileToMonoPcm } from "$/modules/spectrogram/utils/decode-pcm";
 import { SyncJudgeMode, syncJudgeModeAtom } from "$/modules/settings/states";
 import { keySyncNextAtom } from "$/states/keybindings";
 import { globalStore } from "$/states/store";
@@ -51,6 +56,7 @@ export const registerHostAudioTrack = (
 	});
 	const id = created.id;
 	let disposed = false;
+	let loadedFile: File | null = null;
 	const assertLive = () => {
 		if (disposed) throw new Error(`Audio track is disposed: ${id}`);
 	};
@@ -73,10 +79,43 @@ export const registerHostAudioTrack = (
 		load: async (file: File) => {
 			assertLive();
 			await audioEngine.loadTrack(id, file);
+			if (!disposed) {
+				loadedFile = file;
+			}
+		},
+		generateSpectrogram: async (specOptions?: {
+			name?: string;
+			file?: File;
+		}) => {
+			assertLive();
+			const targetFile = specOptions?.file ?? loadedFile;
+			if (!targetFile) {
+				throw new Error("No audio file loaded for this track");
+			}
+			const track = audioEngine.getTracks().find((item) => item.id === id);
+			if (!track) throw new Error(`Audio track not found: ${id}`);
+			const overlayName =
+				specOptions?.name !== undefined ? specOptions.name : track.name;
+			const decoded = await decodeAudioFileToMonoPcm(
+				targetFile,
+				audioEngine.ctx,
+			);
+			assertLive();
+			registerSpectrogramOverlay({
+				id: `track:${id}`,
+				trackId: id,
+				name: overlayName,
+				owner,
+				sampleRate: decoded.sampleRate,
+				duration: decoded.duration,
+				pcm: decoded.pcm,
+			});
 		},
 		dispose: () => {
 			if (disposed) return;
 			disposed = true;
+			loadedFile = null;
+			unregisterSpectrogramOverlaysByTrack(id);
 			audioEngine.unregisterTrack(id);
 		},
 	};
