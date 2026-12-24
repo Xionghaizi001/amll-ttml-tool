@@ -243,8 +243,7 @@
 
 .suggestionActions {
 	gap: var(--space-1);
-	margin-left: -76px;
-	margin-right: var(--space-2);
+	min-width: 0;
 }
 
 .suggestionChip {

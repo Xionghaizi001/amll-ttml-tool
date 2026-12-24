@@ -528,53 +528,58 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 															[platform.key]: event.target.value,
 														}))
 													}
-												/>
-												{suggestions.length > 0 && (
-													<div className={styles.suggestionActions}>
-														<button
-															type="button"
-															className={styles.suggestionChip}
-															onClick={() =>
-																setPlatformInputs((all) => ({
-																	...all,
-																	[platform.key]: suggestions[0],
-																}))
-															}
-														>
-															{suggestions[0]}
-														</button>
-														{suggestions.length > 1 && (
-															<DropdownMenu.Root
-																open={suggestionsOpen === platform.key}
-																onOpenChange={(value) =>
-																	setSuggestionsOpen(
-																		value ? platform.key : null,
-																	)
-																}
-															>
-																<DropdownMenu.Trigger>
-																	<Button size="1" variant="soft">
-																		...
-																	</Button>
-																</DropdownMenu.Trigger>
-																<DropdownMenu.Content>
-																	{[...new Set(suggestions)].map((value) => (
-																		<CommandMenuItem
-																			key={value}
-																			commandId={suggestionCommandId}
-																			args={{
-																				platformKey: platform.key,
-																				value,
-																			}}
-																		>
-																			{value}
-																		</CommandMenuItem>
-																	))}
-																</DropdownMenu.Content>
-															</DropdownMenu.Root>
-														)}
-													</div>
-												)}
+												>
+													{suggestions.length > 0 && (
+														<TextField.Slot side="right" pr="1">
+															<div className={styles.suggestionActions}>
+																<button
+																	type="button"
+																	className={styles.suggestionChip}
+																	onClick={() =>
+																		setPlatformInputs((all) => ({
+																			...all,
+																			[platform.key]: suggestions[0],
+																		}))
+																	}
+																>
+																	{suggestions[0]}
+																</button>
+																{suggestions.length > 1 && (
+																	<DropdownMenu.Root
+																		open={suggestionsOpen === platform.key}
+																		onOpenChange={(value) =>
+																			setSuggestionsOpen(
+																				value ? platform.key : null,
+																			)
+																		}
+																	>
+																		<DropdownMenu.Trigger>
+																			<Button size="1" variant="soft">
+																				...
+																			</Button>
+																		</DropdownMenu.Trigger>
+																		<DropdownMenu.Content>
+																			{[...new Set(suggestions)].map(
+																				(value) => (
+																					<CommandMenuItem
+																						key={value}
+																						commandId={suggestionCommandId}
+																						args={{
+																							platformKey: platform.key,
+																							value,
+																						}}
+																					>
+																						{value}
+																					</CommandMenuItem>
+																				),
+																			)}
+																		</DropdownMenu.Content>
+																	</DropdownMenu.Root>
+																)}
+															</div>
+														</TextField.Slot>
+													)}
+												</TextField.Root>
 											</div>
 											{matching.map(({ id, provider, icon }) => {
 												const quality =
