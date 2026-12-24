@@ -28,7 +28,6 @@ interface LyricTimelineOverlayProps {
 }
 
 const SNAP_THRESHOLD_PX = 7;
-
 export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 	clientWidth,
 	hiddenLineIds,
@@ -235,6 +234,21 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 	}
 
 	const visibleLines = Array.from(linesToRenderSet);
+	const rowByLineId = new Map<string, number>();
+	const rowEndTimes: number[] = [];
+	const timedLines = processedLines.filter(
+		(line): line is ProcessedLyricLine & { startTime: number; endTime: number } =>
+			line.startTime != null && line.endTime != null,
+	);
+	for (const line of [...timedLines].sort(
+		(a, b) => a.startTime - b.startTime || a.endTime - b.endTime,
+	)) {
+		let row = rowEndTimes.findIndex((endTime) => endTime <= line.startTime);
+		if (row < 0) row = rowEndTimes.length;
+		rowEndTimes[row] = line.endTime;
+		rowByLineId.set(line.id, row);
+	}
+	const rowCount = Math.max(1, rowEndTimes.length);
 
 	let linesToRender: ProcessedLyricLine[] = visibleLines;
 
@@ -253,6 +267,8 @@ export const LyricTimelineOverlay: FC<LyricTimelineOverlayProps> = ({
 					key={line.id}
 					line={line}
 					sharedBoundaryTimes={sharedBoundaryTimes}
+					row={rowByLineId.get(line.id) ?? 0}
+					rowCount={rowCount}
 				/>
 			))}
 		</div>

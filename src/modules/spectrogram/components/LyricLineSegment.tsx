@@ -27,11 +27,15 @@ import { SpectrogramContext } from "./SpectrogramContext.ts";
 interface LyricLineSegmentProps {
 	line: ProcessedLyricLine;
 	sharedBoundaryTimes: Set<number>;
+	row: number;
+	rowCount: number;
 }
 
 export const LyricLineSegment: FC<LyricLineSegmentProps> = ({
 	line,
 	sharedBoundaryTimes,
+	row,
+	rowCount,
 }) => {
 	const previewLine = useAtomValue(previewLineAtom);
 	const setSelectedLines = useSetAtom(selectedLinesAtom);
@@ -112,7 +116,13 @@ export const LyricLineSegment: FC<LyricLineSegmentProps> = ({
 	return (
 		<div
 			className={styles.lineSegment}
-			style={{ left: `${left}px`, width: `${width}px`, cursor: "auto" }}
+			style={{
+				left: `${left}px`,
+				width: `${width}px`,
+				top: `${((rowCount - row - 1) / rowCount) * 100}%`,
+				height: `${100 / rowCount}%`,
+				cursor: "auto",
+			}}
 			onMouseDown={handleMouseDown}
 			tabIndex={0}
 			role="button"
