@@ -1,5 +1,6 @@
 import type { TrustedJsAudioProviderV0 } from "@amll-ttml-tool/plugin-sdk-js";
 import { expect, it, vi } from "vitest";
+import { toast } from "$/plugins/adapters/notifications";
 import { audioProviderPreferencesAtom } from "$/plugins/trusted/audio-providers";
 import { fetchAudio, finishAudioAcquisition, toAudioFile } from "$/plugins/trusted/audio-acquisition";
 import { defaultAudioRouteAtom, planAudioRoute } from "$/plugins/trusted/audio-processors";
@@ -365,5 +366,83 @@ it("skips replaced fallback registrations and cancels active work on unload", as
 	} finally {
 		owner.handle.dispose();
 		caller.handle.dispose();
+	}
+});
+
+it("falls back to progressively lower qualities when requested quality is unavailable and notifies the user", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "quality-fallback" });
+	const warnSpy = vi.spyOn(toast, "warn").mockImplementation(() => {});
+	try {
+		const attempted: (string | undefined)[] = [];
+		audio.registerProvider({
+			...provider("fallback-provider"),
+			supports: { platformIds: [source.platformId], quality: ["省流", "标准", "高质量", "无损", "Hi-Res"] },
+			async fetch(input) {
+				attempted.push(input.quality);
+				if (input.quality === "标准") {
+					return { ok: true, providerId: "fallback-provider", source, file: { name: "std.mp3", data: new ArrayBuffer(1) } };
+				}
+				return { ok: false, error: { category: "unavailable", message: "quality unavailable", retryable: true } };
+			},
+		});
+		await expect(audio.fetch({ source, quality: "无损" })).resolves.toMatchObject({
+			ok: true, providerId: "fallback-provider", file: { name: "std.mp3" },
+		});
+		expect(attempted).toEqual(["无损", "高质量", "标准"]);
+		expect(warnSpy).toHaveBeenCalledOnce();
+		expect(warnSpy.mock.calls[0][0]).toContain("无损");
+		expect(warnSpy.mock.calls[0][0]).toContain("标准");
+	} finally {
+		warnSpy.mockRestore();
+		handle.dispose();
+	}
+});
+
+it("skips unsupported higher tiers and fails cleanly when all lower qualities fail", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "quality-exhausted" });
+	const warnSpy = vi.spyOn(toast, "warn").mockImplementation(() => {});
+	try {
+		const attempted: (string | undefined)[] = [];
+		audio.registerProvider({
+			...provider("limited"),
+			supports: { platformIds: [source.platformId], quality: ["标准", "高质量"] },
+			async fetch(input) {
+				attempted.push(input.quality);
+				return { ok: false, error: { category: "unavailable", message: "unavailable", retryable: false } };
+			},
+		});
+		const result = await audio.fetch({ source, quality: "Hi-Res" });
+		expect(attempted).toEqual(["高质量", "标准"]);
+		expect(result).toMatchObject({
+			ok: false,
+			error: { category: "unavailable", providerId: "limited", retryable: false },
+		});
+		if (!result.ok) expect(result.error.message).toContain("Hi-Res");
+		expect(warnSpy).not.toHaveBeenCalled();
+	} finally {
+		warnSpy.mockRestore();
+		handle.dispose();
+	}
+});
+
+it("does not fall back to lower quality on non-unavailable errors", async () => {
+	const { host: { audio }, handle } = createRealTrustedHost({ pluginId: "quality-no-fallback" });
+	try {
+		const attempted: (string | undefined)[] = [];
+		audio.registerProvider({
+			...provider("net-fail"),
+			supports: { platformIds: [source.platformId], quality: ["标准", "高质量", "无损"] },
+			async fetch(input) {
+				attempted.push(input.quality);
+				return { ok: false, error: { category: "network", message: "offline", retryable: true } };
+			},
+		});
+		await expect(audio.fetch({ source, quality: "无损" })).resolves.toMatchObject({
+			ok: false,
+			error: { category: "network", providerId: "net-fail" },
+		});
+		expect(attempted).toEqual(["无损"]);
+	} finally {
+		handle.dispose();
 	}
 });

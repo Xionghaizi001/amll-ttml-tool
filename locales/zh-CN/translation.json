@@ -94,7 +94,9 @@
 	"audioFetch": {
 		"import": "导入音频",
 		"importOptions": "导入选项",
-		"once": "仅对本次导入生效"
+		"once": "仅对本次导入生效",
+		"qualityFallback": "请求音质「{requested}」不可用，已自动回退至「{actual}」",
+		"qualityUnavailable": "请求音质「{quality}」及所有更低音质均不可用"
 	},
 	"settings": {
 		"audio": {

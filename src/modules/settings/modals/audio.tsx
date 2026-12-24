@@ -22,15 +22,13 @@ import {
 import { AudioRouteEditor } from "./AudioRouteEditor";
 import { useAtom, useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
-import {
-	resolveAudioProviderOptions,
-	type TrustedJsAudioQualityV0,
-} from "@amll-ttml-tool/plugin-sdk-js";
+import { resolveAudioProviderOptions } from "@amll-ttml-tool/plugin-sdk-js";
 import {
 	defaultAudioRouteAtom,
 	processProviderAudioAtom,
 } from "$/plugins/trusted/audio-processors";
 import {
+	AUDIO_QUALITY_ORDER,
 	audioProviderPreferencesAtom,
 	audioProvidersAtom,
 } from "$/plugins/trusted/audio-providers";
@@ -168,13 +166,7 @@ function DefaultRouteSettings() {
 	);
 }
 
-const qualities: TrustedJsAudioQualityV0[] = [
-	"省流",
-	"标准",
-	"高质量",
-	"无损",
-	"Hi-Res",
-];
+const qualities = AUDIO_QUALITY_ORDER;
 
 function AudioPreferences() {
 	const { t } = useTranslation();

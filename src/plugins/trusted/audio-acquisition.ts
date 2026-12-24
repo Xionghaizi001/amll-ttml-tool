@@ -8,10 +8,16 @@ import {
 	resolveAudioProviderOptions,
 	resolveAudioSource,
 } from "@amll-ttml-tool/plugin-sdk-js";
+import i18next from "i18next";
 import { globalStore } from "$/states/store";
 import { isValidAudioFile } from "../adapters/audio-file";
+import { toast } from "../adapters/notifications";
 import { type planAudioRoute, runAudioProcessor } from "./audio-processors";
-import { audioProviderPreferencesAtom, audioProvidersAtom } from "./audio-providers";
+import {
+	audioProviderPreferencesAtom,
+	audioProvidersAtom,
+	getAudioQualityFallbackOrder,
+} from "./audio-providers";
 
 export const cancelledAudioFetch = (): TrustedJsAudioFetchResultV0 => ({
 	ok: false,
@@ -24,50 +30,86 @@ export const fetchAudio = async (
 	if (request.signal?.aborted) return cancelledAudioFetch();
 	const resolved = resolveAudioSource(request.source);
 	const prefs = globalStore.get(audioProviderPreferencesAtom);
-	const quality = request.quality ?? prefs?.quality;
+	const requestedQuality = request.quality ?? prefs?.quality;
 	const matching = resolved && globalStore.get(audioProvidersAtom).filter(({ id, enabled, provider }) =>
 		enabled && (request.providerId === undefined || id === request.providerId) &&
 		resolved.matches(provider),
 	);
 	if (!resolved || !matching?.length)
 		return { ok: false, error: { category: "unsupported-source", message: "no audio provider supports this source", retryable: false } };
-	const candidates = matching.filter(({ provider }) =>
-		quality === undefined || provider.supports.quality.includes(quality),
-	);
-	if (!candidates.length)
-		return { ok: false, error: { category: "unavailable", message: `No matching audio provider supports quality: ${quality}`, providerId: request.providerId, retryable: false } };
-	let last: TrustedJsAudioFetchResultV0 | undefined;
-	for (const { id, provider, signal: registration } of candidates) {
+	const qualityTiers = getAudioQualityFallbackOrder(requestedQuality);
+	let last: Extract<TrustedJsAudioFetchResultV0, { ok: false }> | undefined;
+	let triedAnyTier = false;
+	for (const quality of qualityTiers) {
 		if (request.signal?.aborted) return cancelledAudioFetch();
-		if (!globalStore.get(audioProvidersAtom).some((entry) => entry.signal === registration && entry.enabled))
-			continue;
-		const signal = request.signal ? AbortSignal.any([request.signal, registration]) : registration;
-		const started = performance.now();
-		const failure = (error: Extract<TrustedJsAudioFetchResultV0, { ok: false }>["error"]) => {
-			console.debug("Audio fetch failed", {
-				providerId: id, category: error.category, elapsedMs: performance.now() - started,
-			});
-			return { ok: false as const, error: { ...error, providerId: id } };
-		};
-		try {
-			const result = await fetchAudioFromProvider(provider, {
-				source: { ...resolved.source },
-				quality,
-				options: resolveAudioProviderOptions(provider, request.options, prefs?.providerOptions?.[id]),
-				signal,
-			});
-			if (signal.aborted) return cancelledAudioFetch();
-			if (result.ok) {
-				if (!isValidAudioFile(result.file))
-					return failure({ category: "invalid-audio", message: "provider returned an invalid audio file", retryable: false });
-				return { ...result, source: resolved.source, providerId: id };
+		const candidates = matching.filter(({ provider }) =>
+			quality === undefined || provider.supports.quality.includes(quality),
+		);
+		if (!candidates.length) continue;
+		triedAnyTier = true;
+		let allUnavailable = true;
+		for (const { id, provider, signal: registration } of candidates) {
+			if (request.signal?.aborted) return cancelledAudioFetch();
+			if (!globalStore.get(audioProvidersAtom).some((entry) => entry.signal === registration && entry.enabled))
+				continue;
+			const signal = request.signal ? AbortSignal.any([request.signal, registration]) : registration;
+			const started = performance.now();
+			const failure = (error: Extract<TrustedJsAudioFetchResultV0, { ok: false }>["error"]) => {
+				console.debug("Audio fetch failed", {
+					providerId: id, category: error.category, elapsedMs: performance.now() - started,
+				});
+				return { ok: false as const, error: { ...error, providerId: id } };
+			};
+			try {
+				const result = await fetchAudioFromProvider(provider, {
+					source: { ...resolved.source },
+					quality,
+					options: resolveAudioProviderOptions(provider, request.options, prefs?.providerOptions?.[id]),
+					signal,
+				});
+				if (signal.aborted) return cancelledAudioFetch();
+				if (result.ok) {
+					if (!isValidAudioFile(result.file))
+						return failure({ category: "invalid-audio", message: "provider returned an invalid audio file", retryable: false });
+					if (requestedQuality !== undefined && quality !== undefined && quality !== requestedQuality) {
+						toast.warn(
+							i18next.isInitialized
+								? i18next.t("audioFetch.qualityFallback", {
+										defaultValue: "请求音质「{requested}」不可用，已自动回退至「{actual}」",
+										requested: requestedQuality,
+										actual: quality,
+									})
+								: `请求音质「${requestedQuality}」不可用，已自动回退至「${quality}」`,
+						);
+					}
+					return { ...result, source: resolved.source, providerId: id };
+				}
+				last = failure(result.error);
+				if (result.error.category === "unavailable") continue;
+				allUnavailable = false;
+				if (result.error.retryable !== true || !["network", "rate-limited", "provider-error"].includes(result.error.category)) return last;
+			} catch {
+				if (signal.aborted) return cancelledAudioFetch();
+				return failure({ category: "provider-error", message: "audio provider failed", retryable: false });
 			}
-			last = failure(result.error);
-			if (result.error.retryable !== true || !["unavailable", "network", "rate-limited", "provider-error"].includes(result.error.category)) return last;
-		} catch {
-			if (signal.aborted) return cancelledAudioFetch();
-			return failure({ category: "provider-error", message: "audio provider failed", retryable: false });
 		}
+		if (!allUnavailable && last) return last;
+	}
+	if (requestedQuality !== undefined) {
+		return {
+			ok: false,
+			error: {
+				category: "unavailable",
+				message: i18next.isInitialized
+					? i18next.t("audioFetch.qualityUnavailable", {
+							defaultValue: "请求音质「{quality}」及所有更低音质均不可用",
+							quality: requestedQuality,
+						})
+					: `请求音质「${requestedQuality}」及所有更低音质均不可用`,
+				providerId: request.providerId ?? last?.error.providerId,
+				retryable: triedAnyTier && last?.error.retryable === true,
+			},
+		};
 	}
 	return last ?? { ok: false, error: { category: "unavailable", message: "audio providers unavailable", retryable: true } };
 };

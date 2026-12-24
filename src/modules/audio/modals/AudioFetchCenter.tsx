@@ -25,6 +25,7 @@ import {
 } from "$/modules/settings/adapters/local-library";
 import { AudioRouteEditor } from "$/modules/settings/modals/AudioRouteEditor";
 import { lyricFileFlow } from "$/plugins/adapters/lyric-file-flow-host";
+import { toast } from "$/plugins/adapters/notifications";
 import {
 	type FetchedAudio,
 	fetchAudio,
@@ -302,6 +303,7 @@ function AudioFetchPanel({ initialFile }: { initialFile?: File }) {
 			});
 			if (!result.ok) {
 				setError(result.error.message);
+				toast.error(result.error.message);
 				return;
 			}
 			setPending(result);

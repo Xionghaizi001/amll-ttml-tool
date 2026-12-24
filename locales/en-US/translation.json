@@ -94,7 +94,9 @@
 	"audioFetch": {
 		"import": "Import audio",
 		"importOptions": "Import options",
-		"once": "Applies to this import only"
+		"once": "Applies to this import only",
+		"qualityFallback": "Requested quality \"{requested}\" is unavailable; automatically fell back to \"{actual}\"",
+		"qualityUnavailable": "Requested quality \"{quality}\" and all lower qualities are unavailable"
 	},
 	"settings": {
 		"audio": {

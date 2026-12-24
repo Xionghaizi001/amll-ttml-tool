@@ -3,6 +3,24 @@ import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { globalStore } from "$/states/store";
 
+export const AUDIO_QUALITY_ORDER: readonly TrustedJsAudioQualityV0[] = [
+	"省流",
+	"标准",
+	"高质量",
+	"无损",
+	"Hi-Res",
+];
+
+/** Returns quality tiers from the requested tier down to the lowest tier. */
+export function getAudioQualityFallbackOrder(
+	quality?: TrustedJsAudioQualityV0,
+): readonly (TrustedJsAudioQualityV0 | undefined)[] {
+	if (quality === undefined) return [undefined];
+	const index = AUDIO_QUALITY_ORDER.indexOf(quality);
+	if (index < 0) return [quality];
+	return AUDIO_QUALITY_ORDER.slice(0, index + 1).reverse();
+}
+
 interface AudioProviderPreferences {
 	disabled: string[];
 	order: string[];
