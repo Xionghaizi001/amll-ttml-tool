@@ -1,3 +1,4 @@
+mod models;
 mod session_files;
 
 #[derive(serde::Deserialize)]
