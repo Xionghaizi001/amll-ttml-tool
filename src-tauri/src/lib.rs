@@ -108,11 +108,14 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            use tauri::Manager;
             log::info!("Starting AMLL TTML Tool {}", app.package_info().version);
+            let models_dir = app.path().app_data_dir()?.join("models");
+            let model_registry = models::commands::ModelRegistryState::load_or_init(models_dir)?;
+            app.manage(model_registry);
             #[cfg(target_os = "macos")]
             {
                 use tao::rwh_06::HasWindowHandle;
-                use tauri::Manager;
                 use tauri_plugin_decorum::WebviewWindowExt;
 
                 let main_window = app.get_webview_window("main").unwrap();
@@ -137,6 +140,14 @@ pub fn run() {
             session_files::read_session_file_chunk,
             session_files::write_session_file,
             session_files::close_session_file,
+            models::commands::models_list,
+            models::commands::models_get,
+            models::commands::models_import_file,
+            models::commands::models_import_dir,
+            models::commands::models_update_meta,
+            models::commands::models_relink,
+            models::commands::models_remove,
+            models::commands::models_read_asset,
         ])
         .run(tauri::generate_context!())
         .inspect_err(|error| log::error!("Tauri startup failed: {error}"))

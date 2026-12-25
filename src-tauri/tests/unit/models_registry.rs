@@ -1,0 +1,209 @@
+use std::fs;
+
+use super::{
+    error::ModelErrorCode,
+    gguf_probe::probe_gguf_header,
+    metadata::{ModelCapability, ModelFormat, ModelImportMode, ModelStatus},
+    registry::{ModelListFilter, ModelMetaPatch, ModelRegistry},
+};
+
+fn push_gguf_string(buf: &mut Vec<u8>, value: &str) {
+    let len = u64::try_from(value.len()).unwrap();
+    buf.extend_from_slice(&len.to_le_bytes());
+    buf.extend_from_slice(value.as_bytes());
+}
+
+fn build_synthetic_gguf_v3(arch: &str, file_type: u32, ctx_len: u32, emb_len: u32, with_chat: bool) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"GGUF");
+    buf.extend_from_slice(&3_u32.to_le_bytes()); // version 3
+    buf.extend_from_slice(&0_u64.to_le_bytes()); // tensor_count
+
+    let kv_count: u64 = if with_chat { 6 } else { 5 };
+    buf.extend_from_slice(&kv_count.to_le_bytes());
+
+    // 1. general.architecture (STRING = 8)
+    push_gguf_string(&mut buf, "general.architecture");
+    buf.extend_from_slice(&8_u32.to_le_bytes());
+    push_gguf_string(&mut buf, arch);
+
+    // 2. general.file_type (UINT32 = 4)
+    push_gguf_string(&mut buf, "general.file_type");
+    buf.extend_from_slice(&4_u32.to_le_bytes());
+    buf.extend_from_slice(&file_type.to_le_bytes());
+
+    // 3. <arch>.context_length (UINT32 = 4)
+    push_gguf_string(&mut buf, &format!("{arch}.context_length"));
+    buf.extend_from_slice(&4_u32.to_le_bytes());
+    buf.extend_from_slice(&ctx_len.to_le_bytes());
+
+    // 4. <arch>.embedding_length (UINT32 = 4)
+    push_gguf_string(&mut buf, &format!("{arch}.embedding_length"));
+    buf.extend_from_slice(&4_u32.to_le_bytes());
+    buf.extend_from_slice(&emb_len.to_le_bytes());
+
+    // 5. Unrelated array to verify skip_value (ARRAY = 9 of UINT32 = 4, len 3)
+    push_gguf_string(&mut buf, "general.tags");
+    buf.extend_from_slice(&9_u32.to_le_bytes());
+    buf.extend_from_slice(&4_u32.to_le_bytes());
+    buf.extend_from_slice(&3_u64.to_le_bytes());
+    buf.extend_from_slice(&1_u32.to_le_bytes());
+    buf.extend_from_slice(&2_u32.to_le_bytes());
+    buf.extend_from_slice(&3_u32.to_le_bytes());
+
+    if with_chat {
+        push_gguf_string(&mut buf, "tokenizer.chat_template");
+        buf.extend_from_slice(&8_u32.to_le_bytes());
+        push_gguf_string(&mut buf, "{% for m in messages %}{{ m.content }}{% endfor %}");
+    }
+
+    buf
+}
+
+#[test]
+fn gguf_prober_extracts_header_summary_and_rejects_corrupt_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let gguf_path = dir.path().join("qwen2.5-0.5b-q4_k_m.gguf");
+    fs::write(&gguf_path, build_synthetic_gguf_v3("qwen2", 15, 32768, 896, true)).unwrap();
+
+    let summary = probe_gguf_header(&gguf_path).expect("valid GGUF should probe");
+    assert_eq!(summary.architecture.as_deref(), Some("qwen2"));
+    assert_eq!(summary.quantization.as_deref(), Some("Q4_K_M"));
+    assert_eq!(summary.context_length, Some(32768));
+    assert_eq!(summary.embedding_length, Some(896));
+    assert!(summary.has_chat_template);
+
+    let bad_path = dir.path().join("bad.gguf");
+    fs::write(&bad_path, b"NOT_GGUF_DATA").unwrap();
+    assert_eq!(
+        probe_gguf_header(&bad_path).unwrap_err().code,
+        ModelErrorCode::InvalidModel
+    );
+}
+
+#[test]
+fn registry_imports_filters_reads_assets_and_blocks_traversal() {
+    let app_dir = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+
+    // Create an ONNX directory model with external data + tokenizer + config + disallowed binary
+    let onnx_dir = src_dir.path().join("bge-small");
+    fs::create_dir_all(&onnx_dir).unwrap();
+    fs::write(onnx_dir.join("model.onnx"), b"fake-onnx-graph").unwrap();
+    fs::write(onnx_dir.join("model.onnx_data"), b"external-weights").unwrap();
+    fs::write(onnx_dir.join("tokenizer.json"), r#"{"version":"1.0"}"#).unwrap();
+    fs::write(onnx_dir.join("config.json"), r#"{"hidden_size":384}"#).unwrap();
+    fs::write(onnx_dir.join("secret.exe"), b"MZ").unwrap();
+
+    let mut registry = ModelRegistry::load_or_init(app_dir.path().to_path_buf()).unwrap();
+    let record = registry
+        .import_path(
+            &onnx_dir,
+            ModelImportMode::Reference,
+            None,
+            Some(vec!["I18N-Align".into(), "i18n-align".into(), " ".into()]),
+        )
+        .expect("import onnx dir");
+
+    assert_eq!(record.format, ModelFormat::Onnx);
+    assert_eq!(record.name, "bge-small");
+    assert_eq!(record.tags, vec!["i18n-align"]);
+    assert!(record.is_directory);
+    assert!(record.capabilities.contains(&ModelCapability::Tensor));
+    assert!(record.capabilities.contains(&ModelCapability::Tokenizer));
+    assert_eq!(record.assets, vec!["config.json", "tokenizer.json"]);
+    assert!(record.onnx.as_ref().unwrap().has_external_data);
+    assert!(record.onnx.as_ref().unwrap().has_tokenizer);
+
+    // Safe asset reading works; traversal & disallowed extensions fail.
+    let cfg = registry
+        .read_asset_text(&record.model_id, "config.json")
+        .unwrap();
+    assert!(cfg.contains("384"));
+    assert_eq!(
+        registry
+            .read_asset_text(&record.model_id, "../outside.json")
+            .unwrap_err()
+            .code,
+        ModelErrorCode::InvalidInput
+    );
+    assert_eq!(
+        registry
+            .read_asset_text(&record.model_id, "secret.exe")
+            .unwrap_err()
+            .code,
+        ModelErrorCode::InvalidInput
+    );
+
+    // Persistence roundtrip + filtering
+    let reloaded = ModelRegistry::load_or_init(app_dir.path().to_path_buf()).unwrap();
+    let filtered = reloaded.list(Some(&ModelListFilter {
+        format: Some(ModelFormat::Onnx),
+        capability: Some(ModelCapability::Tokenizer),
+        tag: Some("I18N-ALIGN".into()),
+    }));
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].model_id, record.model_id);
+}
+
+#[test]
+fn registry_detects_missing_reference_relinks_and_separates_managed_removal() {
+    let app_dir = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+
+    let gguf_a = src_dir.path().join("model-a.gguf");
+    let gguf_b = src_dir.path().join("model-b.gguf");
+    fs::write(&gguf_a, build_synthetic_gguf_v3("bert", 1, 512, 768, false)).unwrap();
+    fs::write(&gguf_b, build_synthetic_gguf_v3("qwen2", 15, 8192, 896, true)).unwrap();
+
+    let mut registry = ModelRegistry::load_or_init(app_dir.path().to_path_buf()).unwrap();
+    let ref_model = registry
+        .import_path(&gguf_a, ModelImportMode::Reference, None, None)
+        .unwrap();
+    assert_eq!(ref_model.capabilities, vec![ModelCapability::Embedding]);
+
+    // Update metadata
+    let updated = registry
+        .update_meta(
+            &ref_model.model_id,
+            ModelMetaPatch {
+                name: Some("My Aligner".into()),
+                tags: Some(vec!["align".into()]),
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.name, "My Aligner");
+
+    // Delete original file -> live status becomes Missing
+    fs::remove_file(&gguf_a).unwrap();
+    assert_eq!(
+        registry.get(&ref_model.model_id).unwrap().status,
+        ModelStatus::Missing
+    );
+
+    // Relink to gguf_b -> Ready with updated GGUF metadata
+    let relinked = registry.relink(&ref_model.model_id, &gguf_b).unwrap();
+    assert_eq!(relinked.status, ModelStatus::Ready);
+    assert_eq!(
+        relinked.gguf.as_ref().unwrap().architecture.as_deref(),
+        Some("qwen2")
+    );
+
+    // Remove reference model must NOT delete user's gguf_b
+    registry.remove(&ref_model.model_id).unwrap();
+    assert!(gguf_b.exists());
+
+    // Managed import copies into app_dir/blobs/<id> and removal cleans up the copy
+    let managed = registry
+        .import_path(&gguf_b, ModelImportMode::Managed, None, None)
+        .unwrap();
+    let resolved = registry.resolve_files(&managed.model_id).unwrap();
+    let canonical_app_dir = app_dir.path().canonicalize().unwrap();
+    assert!(resolved.entry_path.starts_with(&canonical_app_dir));
+    let blob_dir = resolved.root_dir;
+    assert!(blob_dir.exists());
+
+    registry.remove(&managed.model_id).unwrap();
+    assert!(!blob_dir.exists());
+    assert!(gguf_b.exists());
+}
