@@ -101,7 +101,11 @@ pub fn run() {
                 .build(),
         )
         .manage(session_files::FileSessionState::default())
-        .on_page_load(session_files::on_page_load);
+        .manage(models::commands::ModelSessionManagerState::default_desktop())
+        .on_page_load(|webview, payload| {
+            session_files::on_page_load(webview, payload);
+            models::commands::on_page_load(webview, payload);
+        });
 
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -148,6 +152,15 @@ pub fn run() {
             models::commands::models_relink,
             models::commands::models_remove,
             models::commands::models_read_asset,
+            models::commands::models_runtime_info,
+            models::commands::models_open_tensor_session,
+            models::commands::models_run_tensor,
+            models::commands::models_cancel_request,
+            models::commands::models_close_session,
+            models::commands::models_release_owner_sessions,
+            models::commands::models_list_sessions,
+            models::commands::models_tokenize,
+            models::commands::models_detokenize,
         ])
         .run(tauri::generate_context!())
         .inspect_err(|error| log::error!("Tauri startup failed: {error}"))

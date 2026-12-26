@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use serde::Deserialize;
+
 use super::error::{ModelError, ModelErrorCode};
 use super::inference::{
     EmbedRequest, TextGenerateChunk, TextGenerateRequest, TextGenerateResult, TokenizeOptions,
@@ -8,14 +10,16 @@ use super::inference::{
 use super::metadata::{ExecutionProvider, ModelCapability, ModelFormat, TensorSpec};
 use super::packet::TensorData;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TensorSessionOptions {
     pub provider: Option<ExecutionProvider>,
     pub intra_threads: Option<usize>,
     pub inter_threads: Option<usize>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TextSessionOptions {
     pub provider: Option<ExecutionProvider>,
     pub context_length: Option<u32>,
@@ -23,7 +27,8 @@ pub struct TextSessionOptions {
     pub threads: Option<usize>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EmbeddingSessionOptions {
     pub provider: Option<ExecutionProvider>,
     pub threads: Option<usize>,

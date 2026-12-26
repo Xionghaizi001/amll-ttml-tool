@@ -1,19 +1,58 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use serde::Deserialize;
-use tauri::{State, WebviewWindow, async_runtime::spawn_blocking};
+use tauri::{
+    Manager, State, Webview, WebviewWindow,
+    async_runtime::spawn_blocking,
+    ipc::{InvokeBody, Request, Response},
+    webview::{PageLoadEvent, PageLoadPayload},
+};
 use tauri_plugin_dialog::DialogExt;
 
 use super::{
+    engine::TensorSessionOptions,
     error::{ModelError, ModelErrorCode},
-    metadata::{ModelImportMode, ModelRecord},
+    inference::{TokenizeOptions, TokenizeResult},
+    metadata::{ModelImportMode, ModelRecord, RuntimeInfo},
+    ort_backend::OrtBackend,
+    packet::{decode_tensor_packet, encode_tensor_packet},
     registry::{ModelListFilter, ModelMetaPatch, ModelRegistry},
+    session_manager::{
+        ActiveSessionSummary, ModelSessionManager, OpenedTensorSession, SessionBudget,
+    },
 };
 
+const SESSION_ID_HEADER: &str = "x-amll-session-id";
+const REQUEST_ID_HEADER: &str = "x-amll-request-id";
+const OWNER_HEADER: &str = "x-amll-owner";
+const TIMEOUT_MS_HEADER: &str = "x-amll-timeout-ms";
+
 pub struct ModelRegistryState(pub Arc<Mutex<ModelRegistry>>);
+
+pub struct ModelSessionManagerState(pub Arc<ModelSessionManager>);
+
+impl ModelSessionManagerState {
+    #[must_use]
+    pub fn default_desktop() -> Self {
+        Self(Arc::new(ModelSessionManager::new(
+            vec![Arc::new(OrtBackend::new())],
+            SessionBudget::default(),
+        )))
+    }
+}
+
+pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
+    if webview.label() == "main"
+        && payload.event() == PageLoadEvent::Started
+        && let Some(state) = webview.try_state::<ModelSessionManagerState>()
+    {
+        state.0.reset_all_sessions();
+    }
+}
 
 impl ModelRegistryState {
     /// Initializes the registry under `base_dir`.
@@ -211,10 +250,13 @@ pub async fn models_relink(
 
 #[tauri::command]
 pub async fn models_remove(
-    state: State<'_, ModelRegistryState>,
+    registry_state: State<'_, ModelRegistryState>,
+    sessions_state: State<'_, ModelSessionManagerState>,
     model_id: String,
 ) -> Result<(), ModelError> {
-    let registry = Arc::clone(&state.0);
+    let sessions = Arc::clone(&sessions_state.0);
+    let _ = sessions.release_model_sessions(&model_id);
+    let registry = Arc::clone(&registry_state.0);
     spawn_blocking(move || lock_registry(&registry)?.remove(&model_id))
         .await
         .map_err(|error| map_join_error(&error))?
@@ -230,4 +272,229 @@ pub async fn models_read_asset(
     spawn_blocking(move || lock_registry(&registry)?.read_asset_text(&model_id, &relative_path))
         .await
         .map_err(|error| map_join_error(&error))?
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub fn models_runtime_info(sessions_state: State<'_, ModelSessionManagerState>) -> RuntimeInfo {
+    sessions_state.0.runtime_info()
+}
+
+#[tauri::command]
+pub async fn models_open_tensor_session(
+    registry_state: State<'_, ModelRegistryState>,
+    sessions_state: State<'_, ModelSessionManagerState>,
+    owner: String,
+    model_id: String,
+    options: Option<TensorSessionOptions>,
+) -> Result<OpenedTensorSession, ModelError> {
+    let registry = Arc::clone(&registry_state.0);
+    let sessions = Arc::clone(&sessions_state.0);
+    let options = options.unwrap_or_default();
+
+    spawn_blocking(move || {
+        let (format, files) = {
+            let guard = lock_registry(&registry)?;
+            let record = guard.get(&model_id)?;
+            let files = guard.resolve_files(&model_id)?;
+            drop(guard);
+            (record.format, files)
+        };
+        sessions.open_tensor_session_blocking(&owner, &model_id, format, &files, &options)
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
+}
+
+fn header_str<'a>(request: &'a Request<'_>, name: &str) -> Option<&'a str> {
+    request
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+#[tauri::command]
+pub async fn models_run_tensor(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    request: Request<'_>,
+) -> Result<Response, ModelError> {
+    let session_id = header_str(&request, SESSION_ID_HEADER)
+        .ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::InvalidInput,
+                format!("missing required header '{SESSION_ID_HEADER}'"),
+            )
+        })?
+        .to_owned();
+    let request_id = header_str(&request, REQUEST_ID_HEADER).map(str::to_owned);
+    let expected_owner = header_str(&request, OWNER_HEADER).map(str::to_owned);
+    let timeout_ms = match header_str(&request, TIMEOUT_MS_HEADER) {
+        Some(raw) => Some(raw.parse::<u64>().map_err(|_| {
+            ModelError::new(
+                ModelErrorCode::InvalidInput,
+                format!("invalid '{TIMEOUT_MS_HEADER}' header value"),
+            )
+        })?),
+        None => None,
+    };
+
+    let packet_bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        InvokeBody::Json(_) => {
+            return Err(ModelError::new(
+                ModelErrorCode::InvalidInput,
+                "tensor inference expects raw binary InvokeBody",
+            ));
+        }
+    };
+
+    let input_tensors = decode_tensor_packet(&packet_bytes)?;
+    let (session, cancel_token, _in_flight_guard) = sessions_state.0.acquire_tensor_session(
+        &session_id,
+        expected_owner.as_deref(),
+        request_id,
+    )?;
+
+    let worker_cancel = cancel_token.clone();
+    let inference_task = spawn_blocking(move || {
+        if worker_cancel.is_cancelled() {
+            return Err(ModelError::new(
+                ModelErrorCode::Cancelled,
+                "tensor inference cancelled before execution",
+            ));
+        }
+        let outputs = session.run(input_tensors)?;
+        if worker_cancel.is_cancelled() {
+            return Err(ModelError::new(
+                ModelErrorCode::Cancelled,
+                "tensor inference cancelled",
+            ));
+        }
+        encode_tensor_packet(&outputs)
+    });
+
+    let encoded_output = match timeout_ms.filter(|&ms| ms > 0) {
+        Some(ms) => {
+            let sleep = tokio::time::sleep(Duration::from_millis(ms));
+            tokio::pin!(sleep);
+            tokio::select! {
+                result = inference_task => {
+                    result.map_err(|error| map_join_error(&error))??
+                }
+                () = cancel_token.cancelled() => {
+                    return Err(ModelError::new(
+                        ModelErrorCode::Cancelled,
+                        "tensor inference cancelled",
+                    ));
+                }
+                () = &mut sleep => {
+                    cancel_token.cancel();
+                    return Err(ModelError::new(
+                        ModelErrorCode::Timeout,
+                        format!("tensor inference timed out after {ms} ms"),
+                    ));
+                }
+            }
+        }
+        None => {
+            tokio::select! {
+                result = inference_task => {
+                    result.map_err(|error| map_join_error(&error))??
+                }
+                () = cancel_token.cancelled() => {
+                    return Err(ModelError::new(
+                        ModelErrorCode::Cancelled,
+                        "tensor inference cancelled",
+                    ));
+                }
+            }
+        }
+    };
+
+    Ok(Response::new(encoded_output))
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub fn models_cancel_request(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    request_id: &str,
+) -> Result<bool, ModelError> {
+    sessions_state.0.cancel_request(request_id)
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub fn models_close_session(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    session_id: &str,
+) -> Result<bool, ModelError> {
+    sessions_state.0.close_session(session_id)
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub fn models_release_owner_sessions(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    owner: &str,
+) -> Result<usize, ModelError> {
+    sessions_state.0.release_owner_sessions(owner)
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub fn models_list_sessions(
+    sessions_state: State<'_, ModelSessionManagerState>,
+) -> Result<Vec<ActiveSessionSummary>, ModelError> {
+    sessions_state.0.list_sessions()
+}
+
+#[tauri::command]
+pub async fn models_tokenize(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    session_id: String,
+    text: String,
+    options: Option<TokenizeOptions>,
+) -> Result<TokenizeResult, ModelError> {
+    let (session, _cancel, _guard) = sessions_state
+        .0
+        .acquire_tensor_session(&session_id, None, None)?;
+    let options = options.unwrap_or_default();
+    spawn_blocking(move || {
+        let tokenizer = session.tokenizer().ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::CapabilityMismatch,
+                "model session does not have an attached tokenizer",
+            )
+        })?;
+        tokenizer.encode(&text, options)
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
+}
+
+#[tauri::command]
+pub async fn models_detokenize(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    session_id: String,
+    ids: Vec<i32>,
+    skip_special_tokens: Option<bool>,
+) -> Result<String, ModelError> {
+    let (session, _cancel, _guard) = sessions_state
+        .0
+        .acquire_tensor_session(&session_id, None, None)?;
+    let skip_special = skip_special_tokens.unwrap_or(true);
+    spawn_blocking(move || {
+        let tokenizer = session.tokenizer().ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::CapabilityMismatch,
+                "model session does not have an attached tokenizer",
+            )
+        })?;
+        tokenizer.decode(&ids, skip_special)
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
 }
