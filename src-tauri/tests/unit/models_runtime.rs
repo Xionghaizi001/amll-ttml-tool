@@ -264,7 +264,10 @@ impl TensorSession for StubTensorSession {
     }
 }
 
-struct StubBackend;
+#[derive(Default)]
+struct StubBackend {
+    on_load: Option<Box<dyn Fn() -> Result<(), ModelError> + Send + Sync>>,
+}
 
 impl ModelBackend for StubBackend {
     fn name(&self) -> &'static str {
@@ -288,6 +291,9 @@ impl ModelBackend for StubBackend {
         _files: &ResolvedModelFiles,
         _options: &TensorSessionOptions,
     ) -> Result<Box<dyn TensorSession>, ModelError> {
+        if let Some(on_load) = &self.on_load {
+            on_load()?;
+        }
         Ok(Box::new(StubTensorSession { specs: Vec::new() }))
     }
 }
@@ -303,7 +309,7 @@ fn dummy_files() -> ResolvedModelFiles {
 #[test]
 fn session_manager_enforces_lru_budget_owner_isolation_and_cancellation() {
     let manager = ModelSessionManager::new(
-        vec![Arc::new(StubBackend)],
+        vec![Arc::new(StubBackend::default())],
         SessionBudget {
             max_tensor_sessions: 2,
             max_text_sessions: 1,
@@ -376,4 +382,51 @@ fn session_manager_enforces_lru_budget_owner_isolation_and_cancellation() {
     // Page-load reset clears remaining sessions
     manager.reset_all_sessions();
     assert_eq!(manager.list_sessions().unwrap().len(), 0);
+}
+
+#[test]
+fn capacity_is_reserved_during_load_and_until_cancelled_worker_exits() {
+    use std::sync::{Barrier, atomic::{AtomicBool, Ordering}};
+
+    let barrier = Arc::new(Barrier::new(2));
+    let loading = Arc::clone(&barrier);
+    let first = AtomicBool::new(true);
+    let backend = StubBackend {
+        on_load: Some(Box::new(move || {
+            if first.swap(false, Ordering::SeqCst) {
+                loading.wait();
+                loading.wait();
+                return Err(ModelError::new(ModelErrorCode::InvalidModel, "load failed"));
+            }
+            Ok(())
+        })),
+    };
+    let manager = ModelSessionManager::new(
+        vec![Arc::new(backend)],
+        SessionBudget { max_tensor_sessions: 1, ..SessionBudget::default() },
+    );
+    let open = || manager.open_tensor_session_blocking(
+        "owner", "model", ModelFormat::Onnx, &dummy_files(), &TensorSessionOptions::default(),
+    );
+    thread::scope(|scope| {
+        let pending = scope.spawn(open);
+        barrier.wait();
+        let concurrent = open();
+        barrier.wait();
+        assert_eq!(concurrent.unwrap_err().code, ModelErrorCode::ResourceLimit);
+        assert_eq!(pending.join().unwrap().unwrap_err().code, ModelErrorCode::InvalidModel);
+    });
+
+    let id = open().unwrap().session_id;
+    let acquire = || manager.acquire_tensor_session(&id, None, Some("req".into()));
+    let (session, cancel, guard) = acquire().unwrap();
+    assert_eq!(acquire().err().unwrap().code, ModelErrorCode::InvalidInput);
+    assert!(manager.cancel_request("req").unwrap());
+    assert!(cancel.is_cancelled());
+    assert_eq!(manager.list_sessions().unwrap()[0].in_flight, 1);
+    assert!(manager.close_session(&id).unwrap());
+    assert_eq!(open().unwrap_err().code, ModelErrorCode::ResourceLimit);
+    drop(session);
+    drop(guard);
+    assert!(open().is_ok());
 }

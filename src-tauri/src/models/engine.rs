@@ -9,6 +9,7 @@ use super::inference::{
 };
 use super::metadata::{ExecutionProvider, ModelCapability, ModelFormat, TensorSpec};
 use super::packet::TensorData;
+use super::session_manager::RequestCancellation;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +67,15 @@ pub trait TensorSession: Send + Sync {
     /// Returns `ModelError` on input mismatch or runtime execution failure.
     fn run(&self, inputs: Vec<TensorData>) -> Result<Vec<TensorData>, ModelError>;
 
+    fn run_cancellable(
+        &self,
+        inputs: Vec<TensorData>,
+        cancel: &RequestCancellation,
+    ) -> Result<Vec<TensorData>, ModelError> {
+        cancel.check()?;
+        self.run(inputs)
+    }
+
     fn tokenizer(&self) -> Option<&dyn TokenizerHandle> {
         None
     }
@@ -94,6 +104,16 @@ pub trait TextGenerationSession: Send + Sync {
         request: &TextGenerateRequest,
         on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
     ) -> Result<TextGenerateResult, ModelError>;
+
+    fn generate_cancellable(
+        &self,
+        request: &TextGenerateRequest,
+        on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
+        cancel: &RequestCancellation,
+    ) -> Result<TextGenerateResult, ModelError> {
+        cancel.check()?;
+        self.generate(request, on_chunk)
+    }
 }
 
 pub trait EmbeddingSession: Send + Sync {
@@ -108,6 +128,15 @@ pub trait EmbeddingSession: Send + Sync {
     /// # Errors
     /// Returns `ModelError` on invalid input or inference failure.
     fn embed(&self, request: &EmbedRequest) -> Result<TensorData, ModelError>;
+
+    fn embed_cancellable(
+        &self,
+        request: &EmbedRequest,
+        cancel: &RequestCancellation,
+    ) -> Result<TensorData, ModelError> {
+        cancel.check()?;
+        self.embed(request)
+    }
 }
 
 /// Pluggable inference backend abstraction (e.g. `ort` for ONNX, `llama.cpp` sidecar for GGUF).

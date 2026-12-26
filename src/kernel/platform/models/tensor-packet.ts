@@ -346,7 +346,8 @@ export const decodeTensorPacket = (
 
 	const payload = bytes.subarray(payloadStart);
 	const seenNames = new Set<string>();
-	const result: NamedTensor[] = [];
+	const validated: PacketTensorEntry[] = [];
+	let total = 0;
 
 	for (const rawEntry of entries) {
 		if (
@@ -418,15 +419,42 @@ export const decodeTensorPacket = (
 			);
 		}
 
-		result.push(
-			toTypedTensor(
-				entry.name,
-				entry.dtype,
-				dims,
-				payload.subarray(byteOffset, byteOffset + byteLength),
-			),
-		);
+		total += byteLength;
+		if (total > MAX_TENSOR_PACKET_BYTES) {
+			throw new ModelRuntimeError(
+				"payload-too-large",
+				"decoded tensor data exceeds packet limit",
+			);
+		}
+		validated.push({
+			name: entry.name,
+			dtype: entry.dtype,
+			dims,
+			byteOffset,
+			byteLength,
+		});
 	}
 
-	return result;
+	const ranges = validated
+		.filter((entry) => entry.byteLength > 0)
+		.sort((a, b) => a.byteOffset - b.byteOffset);
+	let end = 0;
+	for (const { byteOffset, byteLength } of ranges) {
+		if (byteOffset < end) {
+			throw new ModelRuntimeError(
+				"invalid-input",
+				"tensor payload slices overlap",
+			);
+		}
+		end = byteOffset + byteLength;
+	}
+
+	return validated.map(({ name, dtype, dims, byteOffset, byteLength }) =>
+		toTypedTensor(
+			name,
+			dtype,
+			dims,
+			payload.subarray(byteOffset, byteOffset + byteLength),
+		),
+	);
 };

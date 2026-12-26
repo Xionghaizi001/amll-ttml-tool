@@ -1,12 +1,12 @@
 use std::{
     borrow::Cow,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use ort::{
     environment::Environment,
     ep::{self, ExecutionProvider as OrtExecutionProviderTrait, ExecutionProviderDispatch},
-    session::{Session, SessionInputValue, SessionInputs},
+    session::{RunOptions, Session, SessionInputValue, SessionInputs},
     value::{DynValue, Outlet, Tensor, TensorElementType, ValueType},
 };
 
@@ -20,6 +20,7 @@ use super::{
     inference::{EmbedRequest, TokenizeOptions},
     metadata::{ExecutionProvider, ModelCapability, ModelFormat, TensorDType, TensorSpec},
     packet::{TensorData, checked_tensor_byte_len},
+    session_manager::RequestCancellation,
     tokenizer_adapter::HfTokenizerHandle,
 };
 
@@ -411,9 +412,18 @@ impl TensorSession for OrtTensorSession {
     }
 
     fn run(&self, inputs: Vec<TensorData>) -> Result<Vec<TensorData>, ModelError> {
+        self.run_cancellable(inputs, &RequestCancellation::default())
+    }
+
+    fn run_cancellable(
+        &self,
+        inputs: Vec<TensorData>,
+        cancel: &RequestCancellation,
+    ) -> Result<Vec<TensorData>, ModelError> {
         let mut named_inputs: Vec<(Cow<'_, str>, SessionInputValue<'_>)> =
             Vec::with_capacity(inputs.len());
         for tensor in &inputs {
+            cancel.check()?;
             let value = tensor_data_to_ort_value(tensor)?;
             named_inputs.push((Cow::Borrowed(tensor.name.as_str()), value));
         }
@@ -424,9 +434,17 @@ impl TensorSession for OrtTensorSession {
                 "ONNX session mutex poisoned",
             )
         })?;
-        let outputs = session
-            .run(SessionInputs::<0>::ValueMap(named_inputs))
-            .map_err(|error| {
+        cancel.check()?;
+        let options = Arc::new(RunOptions::new().map_err(|error| {
+            ModelError::new(ModelErrorCode::InferenceFailed, error.to_string())
+        })?);
+        let active = Arc::clone(&options);
+        cancel.set_terminator(move || {
+            let _ = active.terminate();
+        })?;
+        let outputs = session.run_with_options(SessionInputs::<0>::ValueMap(named_inputs), &options);
+        cancel.check()?;
+        let outputs = outputs.map_err(|error| {
             ModelError::new(
                 ModelErrorCode::InferenceFailed,
                 format!("ONNX inference failed: {error}"),
@@ -435,6 +453,7 @@ impl TensorSession for OrtTensorSession {
 
         let mut results = Vec::with_capacity(outputs.len());
         for (name, value) in &outputs {
+            cancel.check()?;
             results.push(ort_value_to_tensor_data(name, &value)?);
         }
         drop(outputs);
@@ -601,10 +620,15 @@ pub struct OrtEmbeddingSession {
 }
 
 impl OrtEmbeddingSession {
-    fn compute_vectors(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ModelError> {
+    fn compute_vectors(
+        &self,
+        texts: &[String],
+        cancel: &RequestCancellation,
+    ) -> Result<Vec<Vec<f32>>, ModelError> {
         let mut encoded = Vec::with_capacity(texts.len());
         let mut max_len: usize = 1;
         for text in texts {
+            cancel.check()?;
             let tokens = self
                 .tokenizer
                 .encode(text, TokenizeOptions { add_special_tokens: true })?;
@@ -648,7 +672,7 @@ impl OrtEmbeddingSession {
             inputs.push(build_int_input_tensor(name, *dtype, batch, max_len, &zeros)?);
         }
 
-        let outputs = self.tensor_session.run(inputs)?;
+        let outputs = self.tensor_session.run_cancellable(inputs, cancel)?;
         let selected = outputs
             .iter()
             .find(|tensor| tensor.name == self.output_name)
@@ -670,10 +694,19 @@ impl EmbeddingSession for OrtEmbeddingSession {
     }
 
     fn embed(&self, request: &EmbedRequest) -> Result<TensorData, ModelError> {
+        self.embed_cancellable(request, &RequestCancellation::default())
+    }
+
+    fn embed_cancellable(
+        &self,
+        request: &EmbedRequest,
+        cancel: &RequestCancellation,
+    ) -> Result<TensorData, ModelError> {
+        cancel.check()?;
         if request.texts.is_empty() {
             return pack_embeddings_tensor(Vec::new(), self.dimensions, request.normalize);
         }
-        let vectors = self.compute_vectors(&request.texts)?;
+        let vectors = self.compute_vectors(&request.texts, cancel)?;
         pack_embeddings_tensor(vectors, self.dimensions, request.normalize)
     }
 }
@@ -775,7 +808,10 @@ impl ModelBackend for OrtBackend {
         };
 
         if embedding_session.dimensions == 0 {
-            let probed = embedding_session.compute_vectors(&[String::from(" ")])?;
+            let probed = embedding_session.compute_vectors(
+                &[String::from(" ")],
+                &RequestCancellation::default(),
+            )?;
             embedding_session.dimensions = probed.first().map_or(0, Vec::len);
         }
 

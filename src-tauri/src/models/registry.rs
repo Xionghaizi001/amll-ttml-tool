@@ -1,6 +1,8 @@
 use std::{
+    collections::HashSet,
     fs,
-    path::{Path, PathBuf},
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
@@ -66,6 +68,40 @@ pub struct ModelRegistry {
     base_dir: PathBuf,
     registry_path: PathBuf,
     entries: Vec<StoredModelEntry>,
+    load_error: Option<ModelError>,
+}
+
+fn invalid_registry(message: &str) -> ModelError {
+    ModelError::new(ModelErrorCode::InvalidModel, message)
+}
+
+fn check_storage_dir(path: &Path) -> Result<(), ModelError> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(io_model_error(
+            ModelErrorCode::InvalidModel, "cannot inspect model storage", &error,
+        )),
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(invalid_registry("unexpected reparse point in model storage"));
+        }
+    }
+    if !meta.is_dir() || meta.is_symlink() {
+        return Err(invalid_registry("invalid model storage directory"));
+    }
+    Ok(())
+}
+
+fn validate_id(id: &str) -> Result<(), ModelError> {
+    if !uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id) {
+        return Err(invalid_registry("invalid model ID"));
+    }
+    Ok(())
 }
 
 fn normalize_name(raw: Option<String>, fallback: &str) -> Result<String, ModelError> {
@@ -172,13 +208,35 @@ fn copy_managed_model(
 }
 
 impl ModelRegistry {
+    #[must_use]
+    pub const fn unavailable(error: ModelError) -> Self {
+        Self {
+            base_dir: PathBuf::new(),
+            registry_path: PathBuf::new(),
+            entries: Vec::new(),
+            load_error: Some(error),
+        }
+    }
+
+    /// # Errors
+    /// Returns the original startup error when model storage is disabled.
+    pub fn ensure_available(&self) -> Result<(), ModelError> {
+        self.load_error.as_ref().map_or(Ok(()), |error| Err(error.clone()))
+    }
+
     /// Loads `registry.json` under `base_dir`, or initializes an empty registry.
     ///
     /// # Errors
     /// Returns `ModelError` if an existing registry file cannot be read or parsed.
     pub fn load_or_init(base_dir: PathBuf) -> Result<Self, ModelError> {
         let registry_path = base_dir.join(REGISTRY_FILE_NAME);
-        let entries = if registry_path.exists() {
+        check_storage_dir(&base_dir)?;
+        let exists = match ensure_regular_file(&registry_path) {
+            Ok(_) => true,
+            Err(error) if error.code == ModelErrorCode::FileMissing => false,
+            Err(error) => return Err(error),
+        };
+        let entries = if exists {
             let bytes = fs::read(&registry_path).map_err(|error| {
                 io_model_error(
                     ModelErrorCode::InvalidModel,
@@ -192,19 +250,36 @@ impl ModelRegistry {
                     format!("corrupted model registry: {error}"),
                 )
             })?;
+            if parsed.version != REGISTRY_SCHEMA_VERSION {
+                return Err(invalid_registry("unsupported model registry version"));
+            }
             parsed.entries
         } else {
             Vec::new()
         };
 
-        Ok(Self {
+        let registry = Self {
             base_dir,
             registry_path,
             entries,
-        })
+            load_error: None,
+        };
+        let mut ids = HashSet::new();
+        for entry in &registry.entries {
+            validate_id(&entry.record.model_id)?;
+            if !ids.insert(&entry.record.model_id) {
+                return Err(invalid_registry("duplicate model ID"));
+            }
+            if entry.record.import_mode == ModelImportMode::Managed {
+                registry.validate_managed_entry(entry)?;
+            }
+        }
+        Ok(registry)
     }
 
     fn persist(&self) -> Result<(), ModelError> {
+        self.ensure_available()?;
+        check_storage_dir(&self.base_dir)?;
         let file = RegistryFile {
             version: REGISTRY_SCHEMA_VERSION,
             entries: self.entries.clone(),
@@ -212,11 +287,58 @@ impl ModelRegistry {
         write_json_atomic(&self.registry_path, &file)
     }
 
-    fn blob_dir(&self, model_id: &str) -> PathBuf {
-        self.base_dir.join(BLOBS_DIR_NAME).join(model_id)
+    fn blob_dir(&self, model_id: &str) -> Result<PathBuf, ModelError> {
+        validate_id(model_id)?;
+        check_storage_dir(&self.base_dir)?;
+        let blobs = self.base_dir.join(BLOBS_DIR_NAME);
+        check_storage_dir(&blobs)?;
+        let dir = blobs.join(model_id);
+        check_storage_dir(&dir)?;
+        Ok(dir)
+    }
+
+    fn validate_managed_entry(&self, entry: &StoredModelEntry) -> Result<(), ModelError> {
+        let dir = self.blob_dir(&entry.record.model_id)?;
+        let base = self.base_dir.canonicalize().map_err(|error| {
+            io_model_error(ModelErrorCode::InvalidModel, "cannot resolve model storage", &error)
+        })?;
+        let expected = base.join(BLOBS_DIR_NAME).join(&entry.record.model_id);
+        match dir.canonicalize() {
+            Ok(actual) if actual == expected => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            _ => return Err(invalid_registry("cannot verify managed model directory")),
+        }
+        if entry.root_dir != expected
+            || !entry.entry_path.strip_prefix(&expected).is_ok_and(|rel| {
+                rel.file_name().is_some() && rel.components().all(|c| matches!(c, Component::Normal(_)))
+            })
+        {
+            return Err(invalid_registry("managed model outside its storage directory"));
+        }
+        Ok(())
+    }
+
+    fn remove_blob(&self, model_id: &str) -> Result<(), ModelError> {
+        let dir = self.blob_dir(model_id)?;
+        match fs::remove_dir_all(dir) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(io_model_error(
+                ModelErrorCode::InvalidModel, "failed to clean up managed model", &error,
+            )),
+        }
+    }
+
+    fn rollback_import(&self, model_id: &str, mut error: ModelError) -> ModelError {
+        if let Err(cleanup) = self.remove_blob(model_id) {
+            error.message.push_str("; ");
+            error.message.push_str(&cleanup.message);
+        }
+        error
     }
 
     fn find_entry(&self, model_id: &str) -> Result<&StoredModelEntry, ModelError> {
+        self.ensure_available()?;
         self.entries
             .iter()
             .find(|entry| entry.record.model_id == model_id)
@@ -301,19 +423,18 @@ impl ModelRegistry {
         name_override: Option<String>,
         tags: Option<Vec<String>>,
     ) -> Result<ModelRecord, ModelError> {
+        self.ensure_available()?;
         let probed = probe_model_path(source_path)?;
         let model_id = uuid::Uuid::new_v4().to_string();
         let name = normalize_name(name_override, &probed.default_name)?;
         let tags = normalize_tags(tags)?;
 
-        let managed_dir = (import_mode == ModelImportMode::Managed).then(|| self.blob_dir(&model_id));
+        let managed_dir = (import_mode == ModelImportMode::Managed)
+            .then(|| self.blob_dir(&model_id)).transpose()?;
         let final_probed = match &managed_dir {
             Some(dest) => match copy_managed_model(&probed, dest) {
                 Ok(copied) => copied,
-                Err(error) => {
-                    let _ = fs::remove_dir_all(dest);
-                    return Err(error);
-                }
+                Err(error) => return Err(self.rollback_import(&model_id, error)),
             },
             None => probed,
         };
@@ -344,8 +465,8 @@ impl ModelRegistry {
 
         if let Err(error) = self.persist() {
             self.entries.pop();
-            if let Some(dest) = managed_dir {
-                let _ = fs::remove_dir_all(dest);
+            if managed_dir.is_some() {
+                return Err(self.rollback_import(&record.model_id, error));
             }
             return Err(error);
         }
@@ -362,6 +483,7 @@ impl ModelRegistry {
         model_id: &str,
         patch: ModelMetaPatch,
     ) -> Result<ModelRecord, ModelError> {
+        self.ensure_available()?;
         let index = self
             .entries
             .iter()
@@ -400,6 +522,7 @@ impl ModelRegistry {
         model_id: &str,
         new_source_path: &Path,
     ) -> Result<ModelRecord, ModelError> {
+        self.ensure_available()?;
         let index = self
             .entries
             .iter()
@@ -452,6 +575,7 @@ impl ModelRegistry {
     /// # Errors
     /// Returns `ModelError` if the model does not exist or registry persistence fails.
     pub fn remove(&mut self, model_id: &str) -> Result<(), ModelError> {
+        self.ensure_available()?;
         let index = self
             .entries
             .iter()
@@ -463,17 +587,21 @@ impl ModelRegistry {
                 )
             })?;
 
+        let managed = self.entries[index].record.import_mode == ModelImportMode::Managed;
+        if managed {
+            self.validate_managed_entry(&self.entries[index])?;
+        }
         let removed = self.entries.remove(index);
         if let Err(error) = self.persist() {
             self.entries.insert(index, removed);
             return Err(error);
         }
 
-        if removed.record.import_mode == ModelImportMode::Managed {
-            let blob_dir = self.blob_dir(&removed.record.model_id);
-            if blob_dir.exists() {
-                let _ = fs::remove_dir_all(blob_dir);
-            }
+        if managed && let Err(error) = self.remove_blob(model_id) {
+            // Keep a retryable record even if only part of the directory was deleted.
+            self.entries.insert(index, removed);
+            self.persist()?;
+            return Err(error);
         }
         Ok(())
     }

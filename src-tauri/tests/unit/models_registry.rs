@@ -207,3 +207,58 @@ fn registry_detects_missing_reference_relinks_and_separates_managed_removal() {
     assert!(!blob_dir.exists());
     assert!(gguf_b.exists());
 }
+
+#[test]
+fn registry_isolates_unreadable_or_unsupported_data_without_overwriting_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.json");
+    let source = dir.path().join("model.onnx");
+    fs::write(&source, b"graph").unwrap();
+    for raw in ["{", r#"{"version":2,"entries":[]}"#] {
+        fs::write(&path, raw).unwrap();
+        let error = ModelRegistry::load_or_init(dir.path().to_owned()).err().unwrap();
+        let mut registry = ModelRegistry::unavailable(error.clone());
+        assert_eq!(registry.ensure_available(), Err(error.clone()));
+        assert_eq!(
+            registry.import_path(&source, ModelImportMode::Managed, None, None).unwrap_err(),
+            error
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+        assert!(!dir.path().join("blobs").exists());
+    }
+}
+
+#[test]
+fn registry_rejects_invalid_ids_and_managed_paths_and_rechecks_before_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.json");
+    let source = dir.path().join("model.onnx");
+    fs::write(&source, b"graph").unwrap();
+    let mut registry = ModelRegistry::load_or_init(dir.path().to_owned()).unwrap();
+    let record = registry.import_path(&source, ModelImportMode::Managed, None, None).unwrap();
+    let saved = fs::read(&path).unwrap();
+    let original: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    let mut invalid_id = original.clone();
+    invalid_id["entries"][0]["record"]["modelId"] = "../outside".into();
+    let mut duplicate = original.clone();
+    duplicate["entries"].as_array_mut().unwrap().push(original["entries"][0].clone());
+    let mut invalid_path = original;
+    invalid_path["entries"][0]["entryPath"] = serde_json::json!(source);
+    for invalid in [invalid_id, duplicate, invalid_path] {
+        fs::write(&path, invalid.to_string()).unwrap();
+        assert!(ModelRegistry::load_or_init(dir.path().to_owned()).is_err());
+    }
+    fs::write(&path, &saved).unwrap();
+    let mut registry = ModelRegistry::load_or_init(dir.path().to_owned()).unwrap();
+    let blob = registry.resolve_files(&record.model_id).unwrap().root_dir;
+    let moved = dir.path().join("moved");
+    fs::rename(&blob, &moved).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&moved, &blob).unwrap();
+    #[cfg(not(unix))]
+    fs::write(&blob, b"unexpected file").unwrap();
+    assert!(registry.remove(&record.model_id).is_err());
+    assert_eq!(fs::read(path).unwrap(), saved);
+    assert!(moved.join("model.onnx").exists());
+    assert!(source.exists());
+}

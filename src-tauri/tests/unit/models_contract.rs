@@ -107,6 +107,50 @@ fn tensor_packet_matches_cross_language_golden_layout() {
 }
 
 #[test]
+fn tensor_packet_checks_all_ranges_before_copying() {
+    fn packet(ranges: &[(usize, usize)]) -> Vec<u8> {
+        let tensors: Vec<_> = ranges
+            .iter()
+            .enumerate()
+            .map(|(i, &(offset, len))| {
+                serde_json::json!({
+                    "name": i.to_string(), "dtype": "u8", "dims": [len],
+                    "byteOffset": offset, "byteLength": len,
+                })
+            })
+            .collect();
+        let header = serde_json::to_vec(&serde_json::json!({ "tensors": tensors })).unwrap();
+        let mut bytes = b"AMLT\x01\0\0\0".to_vec();
+        bytes.extend_from_slice(&u32::try_from(header.len()).unwrap().to_le_bytes());
+        bytes.extend(header);
+        let payload_len = ranges
+            .iter()
+            .map(|(offset, len)| offset + len)
+            .max()
+            .unwrap();
+        bytes.resize(bytes.len().next_multiple_of(8) + payload_len, 0);
+        bytes
+    }
+
+    for offset in [0, 8] {
+        let bytes = packet(&[(offset, 16), (0, 16)]);
+        assert_eq!(
+            decode_tensor_packet(&bytes).unwrap_err().code,
+            ModelErrorCode::InvalidInput
+        );
+    }
+    let bytes = packet(&[(16, 8), (8, 0), (0, 16)]);
+    let tensors = decode_tensor_packet(&bytes).unwrap();
+    assert_eq!(tensors[0].name, "0");
+    assert_eq!(tensors[1].data, Vec::<u8>::new());
+    let oversized = packet(&[(0, 2 * 1024 * 1024); 129]);
+    assert_eq!(
+        decode_tensor_packet(&oversized).unwrap_err().code,
+        ModelErrorCode::PayloadTooLarge
+    );
+}
+
+#[test]
 fn tensor_packet_rejects_invalid_headers_and_bounds() {
     assert_eq!(
         decode_tensor_packet(b"short").unwrap_err().code,

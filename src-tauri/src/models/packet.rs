@@ -275,18 +275,18 @@ fn parse_packet_framing(bytes: &[u8]) -> Result<(PacketHeader, &[u8]), ModelErro
     Ok((header, &bytes[payload_start..]))
 }
 
-fn decode_tensor_entry(
-    entry: PacketTensorEntry,
-    payload: &[u8],
-    seen_names: &mut HashSet<String>,
-) -> Result<TensorData, ModelError> {
+fn validate_tensor_entry<'a>(
+    entry: &'a PacketTensorEntry,
+    payload_len: usize,
+    seen_names: &mut HashSet<&'a str>,
+) -> Result<usize, ModelError> {
     if entry.name.trim().is_empty() {
         return Err(ModelError::new(
             ModelErrorCode::InvalidInput,
             "tensor name must not be empty",
         ));
     }
-    if !seen_names.insert(entry.name.clone()) {
+    if !seen_names.insert(entry.name.as_str()) {
         return Err(ModelError::new(
             ModelErrorCode::InvalidInput,
             format!("duplicate tensor name: {}", entry.name),
@@ -315,26 +315,22 @@ fn decode_tensor_entry(
         .byte_offset
         .checked_add(entry.byte_length)
         .ok_or_else(|| ModelError::new(ModelErrorCode::InvalidInput, "tensor slice overflow"))?;
-    if end > payload.len() {
+    if end > payload_len {
         return Err(ModelError::new(
             ModelErrorCode::InvalidInput,
             format!("tensor '{}' slice exceeds payload bounds", entry.name),
         ));
     }
 
-    Ok(TensorData {
-        name: entry.name,
-        dtype: entry.dtype,
-        dims: entry.dims,
-        data: payload[entry.byte_offset..end].to_vec(),
-    })
+    Ok(end)
 }
 
 /// Decodes a v1 binary `AMLT` packet into validated named tensors.
 ///
 /// # Errors
 /// Returns `ModelError` on magic/version/flag mismatch, malformed header,
-/// alignment violations, duplicate tensor names, or out-of-bounds slices.
+/// alignment violations, duplicate names, overlapping or out-of-bounds slices,
+/// or excessive decoded size.
 pub fn decode_tensor_packet(bytes: &[u8]) -> Result<Vec<TensorData>, ModelError> {
     let (header, payload) = parse_packet_framing(bytes)?;
     if header.tensors.len() > MAX_TENSORS_PER_PACKET {
@@ -348,9 +344,37 @@ pub fn decode_tensor_packet(bytes: &[u8]) -> Result<Vec<TensorData>, ModelError>
     }
 
     let mut seen_names = HashSet::with_capacity(header.tensors.len());
-    header
+    let mut total = 0_usize;
+    let mut ranges = Vec::with_capacity(header.tensors.len());
+    for entry in &header.tensors {
+        let end = validate_tensor_entry(entry, payload.len(), &mut seen_names)?;
+        if entry.byte_length > MAX_TENSOR_PACKET_BYTES - total {
+            return Err(ModelError::new(
+                ModelErrorCode::PayloadTooLarge,
+                "decoded tensor data exceeds packet limit",
+            ));
+        }
+        total += entry.byte_length;
+        if entry.byte_length > 0 {
+            ranges.push((entry.byte_offset, end));
+        }
+    }
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        return Err(ModelError::new(
+            ModelErrorCode::InvalidInput,
+            "tensor payload slices overlap",
+        ));
+    }
+
+    Ok(header
         .tensors
         .into_iter()
-        .map(|entry| decode_tensor_entry(entry, payload, &mut seen_names))
-        .collect()
+        .map(|entry| TensorData {
+            name: entry.name,
+            dtype: entry.dtype,
+            dims: entry.dims,
+            data: payload[entry.byte_offset..entry.byte_offset + entry.byte_length].to_vec(),
+        })
+        .collect())
 }

@@ -1,7 +1,7 @@
 use std::{
     env,
     ffi::OsString,
-    io::{BufRead, BufReader, Read},
+    io::Read,
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -13,8 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use reqwest::{StatusCode, blocking::Client};
+use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
+use tauri::async_runtime::block_on;
 use uuid::Uuid;
 
 use super::{
@@ -31,6 +32,7 @@ use super::{
     },
     metadata::{ExecutionProvider, ModelCapability, ModelFormat},
     packet::TensorData,
+    session_manager::RequestCancellation,
 };
 
 const DEFAULT_STARTUP_TIMEOUT_MS: u64 = 120_000;
@@ -66,10 +68,8 @@ pub trait LlamaProcessSpawner: Send + Sync {
     ///
     /// # Errors
     /// Returns `ModelError` if the binary is missing or fails to launch.
-    fn spawn(
-        &self,
-        spec: &LlamaServerSpawnSpec,
-    ) -> Result<Box<dyn LlamaServerProcess>, ModelError>;
+    fn spawn(&self, spec: &LlamaServerSpawnSpec)
+    -> Result<Box<dyn LlamaServerProcess>, ModelError>;
 }
 
 struct ChildLlamaProcess {
@@ -329,7 +329,10 @@ fn generate_api_key() -> String {
 fn build_loopback_client() -> Result<Client, ModelError> {
     Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
+        .read_timeout(Duration::from_secs(300))
+        .timeout(Duration::from_secs(3600))
         .build()
         .map_err(|error| {
             ModelError::new(
@@ -382,12 +385,14 @@ impl ManagedLlamaSidecar {
                 ));
             }
 
-            let response = self
-                .client
-                .get(&health_url)
-                .bearer_auth(&self.api_key)
-                .timeout(Duration::from_millis(500))
-                .send();
+            let response = block_on(async {
+                self.client
+                    .get(&health_url)
+                    .bearer_auth(&self.api_key)
+                    .timeout(Duration::from_millis(500))
+                    .send()
+                    .await
+            });
 
             if let Ok(resp) = response {
                 let status = resp.status();
@@ -395,7 +400,7 @@ impl ManagedLlamaSidecar {
                     return Ok(());
                 }
                 if status != StatusCode::SERVICE_UNAVAILABLE {
-                    let body = resp.text().unwrap_or_default();
+                    let body = block_on(async { resp.text().await }).unwrap_or_default();
                     return Err(ModelError::new(
                         ModelErrorCode::InferenceFailed,
                         format!("llama-server health check returned HTTP {status}: {body}"),
@@ -456,7 +461,34 @@ impl ManagedLlamaSidecar {
         Ok(())
     }
 
-    fn map_transport_error(&self, context: &str, error: &impl std::fmt::Display) -> ModelError {
+    async fn post(&self, endpoint: &str, body: &Value) -> Result<reqwest::Response, ModelError> {
+        self.ensure_alive()?;
+        let response = self
+            .client
+            .post(format!("{}/{endpoint}", self.base_url))
+            .bearer_auth(&self.api_key)
+            .header("content-type", "application/json")
+            .body(serde_json::to_vec(body).map_err(|error| {
+                ModelError::new(ModelErrorCode::InvalidInput, error.to_string())
+            })?)
+            .send()
+            .await
+            .map_err(|error| self.map_transport_error(endpoint, &error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(map_http_error(endpoint, status, &body));
+        }
+        Ok(response)
+    }
+
+    fn map_transport_error(&self, context: &str, error: &reqwest::Error) -> ModelError {
+        if error.is_timeout() {
+            return ModelError::new(
+                ModelErrorCode::Timeout,
+                format!("llama-server {context} timed out"),
+            );
+        }
         if let Some(reason) = self.check_exited() {
             return ModelError::new(
                 ModelErrorCode::InferenceFailed,
@@ -541,7 +573,10 @@ fn build_chat_request_body(request: &TextGenerateRequest) -> Result<Value, Model
     });
 
     let obj = body.as_object_mut().ok_or_else(|| {
-        ModelError::new(ModelErrorCode::InferenceFailed, "failed to build request JSON")
+        ModelError::new(
+            ModelErrorCode::InferenceFailed,
+            "failed to build request JSON",
+        )
     })?;
 
     if let Some(max_tokens) = request.max_tokens {
@@ -616,7 +651,10 @@ fn build_completion_request_body(request: &TextGenerateRequest) -> Result<Value,
     });
 
     let obj = body.as_object_mut().ok_or_else(|| {
-        ModelError::new(ModelErrorCode::InferenceFailed, "failed to build request JSON")
+        ModelError::new(
+            ModelErrorCode::InferenceFailed,
+            "failed to build request JSON",
+        )
     })?;
 
     if let Some(max_tokens) = request.max_tokens {
@@ -677,26 +715,26 @@ pub struct LlamaTextSession {
     context_length: u32,
 }
 
-struct ChatStreamState {
+struct GenerationStream {
     accumulated: String,
     token_count: u32,
     prompt_tokens: u32,
     completion_tokens: u32,
-    finish_reason: TextGenerateFinishReason,
+    finish_reason: Option<TextGenerateFinishReason>,
 }
 
-impl ChatStreamState {
+impl GenerationStream {
     const fn new() -> Self {
         Self {
             accumulated: String::new(),
             token_count: 0,
             prompt_tokens: 0,
             completion_tokens: 0,
-            finish_reason: TextGenerateFinishReason::Stop,
+            finish_reason: None,
         }
     }
 
-    fn apply_event(
+    fn apply_chat_event(
         &mut self,
         event: &Value,
         on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
@@ -720,7 +758,7 @@ impl ChatStreamState {
                 .and_then(Value::as_str)
                 .and_then(|r| parse_finish_reason(Some(r)))
             {
-                self.finish_reason = reason;
+                self.finish_reason = Some(reason);
             }
 
             if let Some(delta) = choice
@@ -741,206 +779,179 @@ impl ChatStreamState {
     }
 }
 
-impl LlamaTextSession {
-    fn stream_chat(
-        &self,
-        request: &TextGenerateRequest,
+// Called from a blocking worker. Dropping the losing HTTP future interrupts
+// this request even while waiting for response headers or the first token.
+fn run_cancellable<T>(
+    cancel: &RequestCancellation,
+    operation: impl Future<Output = Result<T, ModelError>>,
+) -> Result<T, ModelError> {
+    block_on(async {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(ModelError::new(ModelErrorCode::Cancelled, "llama-server request cancelled")),
+            result = operation => result,
+        }
+    })
+}
+
+impl GenerationStream {
+    fn apply_completion_event(
+        &mut self,
+        event: &Value,
         on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
-    ) -> Result<TextGenerateResult, ModelError> {
-        let body = build_chat_request_body(request)?;
-        let url = format!("{}/v1/chat/completions", self.sidecar.base_url);
-        let response = self
-            .sidecar
-            .client
-            .post(&url)
-            .bearer_auth(&self.sidecar.api_key)
-            .header("content-type", "application/json")
-            .body(serde_json::to_vec(&body).map_err(|error| {
-                ModelError::new(ModelErrorCode::InvalidInput, error.to_string())
-            })?)
-            .send()
-            .map_err(|error| self.sidecar.map_transport_error("chat completion", &error))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let err_body = response.text().unwrap_or_default();
-            return Err(map_http_error("chat completion", status, &err_body));
+    ) -> bool {
+        if let Some(pt) = event.get("tokens_evaluated").and_then(parse_u32_field) {
+            self.prompt_tokens = pt;
         }
-
-        let mut reader = BufReader::new(response);
-        let mut line = String::new();
-        let mut state = ChatStreamState::new();
-
-        loop {
-            line.clear();
-            let bytes_read = reader
-                .read_line(&mut line)
-                .map_err(|error| self.sidecar.map_transport_error("chat stream", &error))?;
-            if bytes_read == 0 {
-                if let Some(reason) = self.sidecar.check_exited() {
-                    return Err(ModelError::new(
-                        ModelErrorCode::InferenceFailed,
-                        format!("llama-server crashed mid-stream ({reason})"),
-                    ));
-                }
-                break;
-            }
-
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with(':') {
-                continue;
-            }
-            let Some(payload) = trimmed.strip_prefix("data:").map(str::trim) else {
-                continue;
-            };
-            if payload == "[DONE]" {
-                break;
-            }
-
-            let event: Value = serde_json::from_str(payload).map_err(|error| {
-                ModelError::new(
-                    ModelErrorCode::InferenceFailed,
-                    format!("malformed SSE JSON from llama-server: {error}"),
-                )
-            })?;
-
-            if !state.apply_event(&event, on_chunk) {
-                drop(reader);
-                return Err(ModelError::new(
-                    ModelErrorCode::Cancelled,
-                    "text generation cancelled",
-                ));
-            }
+        if let Some(ct) = event.get("tokens_predicted").and_then(parse_u32_field) {
+            self.completion_tokens = ct;
         }
-
-        if state.completion_tokens == 0 {
-            state.completion_tokens = state.token_count;
+        if event["stop"] == true {
+            self.finish_reason = Some(
+                if event["stopped_limit"] == true || event["stop_type"] == "limit" {
+                    TextGenerateFinishReason::Length
+                } else {
+                    TextGenerateFinishReason::Stop
+                },
+            );
         }
+        if let Some(delta) = event.get("content").and_then(Value::as_str)
+            && !delta.is_empty()
+        {
+            self.accumulated.push_str(delta);
+            self.token_count = self.token_count.saturating_add(1);
+            return on_chunk(TextGenerateChunk {
+                delta: delta.to_owned(),
+                token_count: self.token_count,
+            });
+        }
+        true
+    }
 
+    fn apply_line(
+        &mut self,
+        line: &[u8],
+        chat: bool,
+        on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
+    ) -> Result<bool, ModelError> {
+        let line = line.trim_ascii();
+        if line
+            .strip_prefix(b"event:")
+            .is_some_and(|kind| kind.trim_ascii() == b"error")
+        {
+            return Err(ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                "llama-server reported an SSE error",
+            ));
+        }
+        let Some(payload) = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii) else {
+            return Ok(false);
+        };
+        if chat && payload == b"[DONE]" {
+            self.finish_reason
+                .get_or_insert(TextGenerateFinishReason::Stop);
+            return Ok(true);
+        }
+        let event: Value = serde_json::from_slice(payload).map_err(|error| {
+            ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                format!("malformed SSE JSON from llama-server: {error}"),
+            )
+        })?;
+        if let Some(error) = event
+            .get("error")
+            .filter(|value| !value.is_null())
+            .or_else(|| (event["type"] == "error").then_some(&event))
+        {
+            let status = error
+                .get("code")
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .and_then(|code| StatusCode::from_u16(code).ok())
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            return Err(map_http_error(
+                "generation stream",
+                status,
+                &error.to_string(),
+            ));
+        }
+        let keep_going = if chat {
+            self.apply_chat_event(&event, on_chunk)
+        } else {
+            self.apply_completion_event(&event, on_chunk)
+        };
+        if !keep_going {
+            return Err(ModelError::new(
+                ModelErrorCode::Cancelled,
+                "text generation cancelled",
+            ));
+        }
+        // Chat can send a usage-only frame after finish_reason.
+        Ok(!chat && self.finish_reason.is_some())
+    }
+
+    fn finish(self) -> Result<TextGenerateResult, ModelError> {
+        let finish_reason = self.finish_reason.ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                "llama-server stream ended before a completion marker",
+            )
+        })?;
         Ok(TextGenerateResult {
-            text: state.accumulated,
-            finish_reason: state.finish_reason,
+            text: self.accumulated,
+            finish_reason,
             usage: TextGenerateUsage {
-                prompt_tokens: state.prompt_tokens,
-                completion_tokens: state.completion_tokens,
+                prompt_tokens: self.prompt_tokens,
+                completion_tokens: if self.completion_tokens == 0 {
+                    self.token_count
+                } else {
+                    self.completion_tokens
+                },
             },
         })
     }
+}
 
-    fn stream_completion(
+impl LlamaTextSession {
+    // The callback stays on the blocking worker that drives this future via block_on.
+    #[allow(clippy::future_not_send)]
+    async fn stream(
         &self,
         request: &TextGenerateRequest,
         on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
     ) -> Result<TextGenerateResult, ModelError> {
-        let body = build_completion_request_body(request)?;
-        let url = format!("{}/completion", self.sidecar.base_url);
-        let response = self
-            .sidecar
-            .client
-            .post(&url)
-            .bearer_auth(&self.sidecar.api_key)
-            .header("content-type", "application/json")
-            .body(serde_json::to_vec(&body).map_err(|error| {
-                ModelError::new(ModelErrorCode::InvalidInput, error.to_string())
-            })?)
-            .send()
-            .map_err(|error| self.sidecar.map_transport_error("text completion", &error))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let err_body = response.text().unwrap_or_default();
-            return Err(map_http_error("text completion", status, &err_body));
-        }
-
-        let mut reader = BufReader::new(response);
-        let mut line = String::new();
-        let mut accumulated = String::new();
-        let mut token_count: u32 = 0;
-        let mut prompt_tokens: u32 = 0;
-        let mut completion_tokens: u32 = 0;
-        let mut finish_reason = TextGenerateFinishReason::Stop;
-
-        loop {
-            line.clear();
-            let bytes_read = reader
-                .read_line(&mut line)
-                .map_err(|error| self.sidecar.map_transport_error("completion stream", &error))?;
-            if bytes_read == 0 {
-                if let Some(reason) = self.sidecar.check_exited() {
-                    return Err(ModelError::new(
-                        ModelErrorCode::InferenceFailed,
-                        format!("llama-server crashed mid-stream ({reason})"),
-                    ));
-                }
-                break;
+        let (endpoint, body, chat) = match &request.mode {
+            TextGenerateMode::Chat { .. } => (
+                "v1/chat/completions",
+                build_chat_request_body(request)?,
+                true,
+            ),
+            TextGenerateMode::Complete { .. } => {
+                ("completion", build_completion_request_body(request)?, false)
             }
-
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with(':') {
-                continue;
-            }
-            let Some(payload) = trimmed.strip_prefix("data:").map(str::trim) else {
-                continue;
-            };
-            if payload == "[DONE]" {
-                break;
-            }
-
-            let event: Value = serde_json::from_str(payload).map_err(|error| {
-                ModelError::new(
-                    ModelErrorCode::InferenceFailed,
-                    format!("malformed SSE JSON from llama-server: {error}"),
-                )
-            })?;
-
-            if let Some(delta) = event.get("content").and_then(Value::as_str)
-                && !delta.is_empty()
-            {
-                accumulated.push_str(delta);
-                token_count = token_count.saturating_add(1);
-                let keep_going = on_chunk(TextGenerateChunk {
-                    delta: delta.to_owned(),
-                    token_count,
-                });
-                if !keep_going {
-                    drop(reader);
-                    return Err(ModelError::new(
-                        ModelErrorCode::Cancelled,
-                        "text generation cancelled",
-                    ));
+        };
+        let mut response = self.sidecar.post(endpoint, &body).await?;
+        let mut state = GenerationStream::new();
+        let mut line = Vec::new();
+        while let Some(bytes) = response.chunk().await.map_err(|error| {
+            self.sidecar
+                .map_transport_error("generation stream", &error)
+        })? {
+            for part in bytes.split_inclusive(|&b| b == b'\n') {
+                line.extend_from_slice(part);
+                if line.ends_with(b"\n") {
+                    if state.apply_line(&line, chat, on_chunk)? {
+                        return state.finish();
+                    }
+                    line.clear();
                 }
             }
-
-            if let Some(pt) = event.get("tokens_evaluated").and_then(parse_u32_field) {
-                prompt_tokens = pt;
-            }
-            if let Some(ct) = event.get("tokens_predicted").and_then(parse_u32_field) {
-                completion_tokens = ct;
-            }
-            if event
-                .get("stopped_limit")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                finish_reason = TextGenerateFinishReason::Length;
-            }
-            if event.get("stop").and_then(Value::as_bool).unwrap_or(false) {
-                break;
-            }
         }
-
-        if completion_tokens == 0 {
-            completion_tokens = token_count;
+        if !line.is_empty() {
+            state.apply_line(&line, chat, on_chunk)?;
         }
-
-        Ok(TextGenerateResult {
-            text: accumulated,
-            finish_reason,
-            usage: TextGenerateUsage {
-                prompt_tokens,
-                completion_tokens,
-            },
-        })
+        self.sidecar.ensure_alive()?;
+        state.finish()
     }
 }
 
@@ -954,32 +965,15 @@ impl TextGenerationSession for LlamaTextSession {
     }
 
     fn count_tokens(&self, text: &str) -> Result<u32, ModelError> {
-        self.sidecar.ensure_alive()?;
-        let url = format!("{}/tokenize", self.sidecar.base_url);
-        let payload = json!({
-            "content": text,
-            "add_special": false,
-        });
-        let response = self
-            .sidecar
-            .client
-            .post(&url)
-            .bearer_auth(&self.sidecar.api_key)
-            .header("content-type", "application/json")
-            .body(serde_json::to_vec(&payload).map_err(|error| {
-                ModelError::new(ModelErrorCode::InvalidInput, error.to_string())
-            })?)
-            .send()
-            .map_err(|error| self.sidecar.map_transport_error("tokenize", &error))?;
-
-        let status = response.status();
-        let body = response
-            .text()
-            .map_err(|error| self.sidecar.map_transport_error("tokenize read", &error))?;
-        if !status.is_success() {
-            return Err(map_http_error("tokenize", status, &body));
-        }
-
+        let payload = json!({ "content": text, "add_special": false });
+        let body = block_on(async {
+            self.sidecar
+                .post("tokenize", &payload)
+                .await?
+                .text()
+                .await
+                .map_err(|error| self.sidecar.map_transport_error("tokenize read", &error))
+        })?;
         let parsed: Value = serde_json::from_str(&body).map_err(|error| {
             ModelError::new(
                 ModelErrorCode::InferenceFailed,
@@ -1009,11 +1003,16 @@ impl TextGenerationSession for LlamaTextSession {
         request: &TextGenerateRequest,
         on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
     ) -> Result<TextGenerateResult, ModelError> {
-        self.sidecar.ensure_alive()?;
-        match &request.mode {
-            TextGenerateMode::Chat { .. } => self.stream_chat(request, on_chunk),
-            TextGenerateMode::Complete { .. } => self.stream_completion(request, on_chunk),
-        }
+        block_on(self.stream(request, on_chunk))
+    }
+
+    fn generate_cancellable(
+        &self,
+        request: &TextGenerateRequest,
+        on_chunk: &mut dyn FnMut(TextGenerateChunk) -> bool,
+        cancel: &RequestCancellation,
+    ) -> Result<TextGenerateResult, ModelError> {
+        run_cancellable(cancel, self.stream(request, on_chunk))
     }
 }
 
@@ -1023,32 +1022,14 @@ pub struct LlamaEmbeddingSession {
 }
 
 impl LlamaEmbeddingSession {
-    fn fetch_embeddings(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ModelError> {
-        self.sidecar.ensure_alive()?;
-        let url = format!("{}/v1/embeddings", self.sidecar.base_url);
-        let payload = json!({
-            "input": texts,
-        });
-        let response = self
+    async fn fetch_embeddings(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ModelError> {
+        let body = self
             .sidecar
-            .client
-            .post(&url)
-            .bearer_auth(&self.sidecar.api_key)
-            .header("content-type", "application/json")
-            .body(serde_json::to_vec(&payload).map_err(|error| {
-                ModelError::new(ModelErrorCode::InvalidInput, error.to_string())
-            })?)
-            .send()
-            .map_err(|error| self.sidecar.map_transport_error("embeddings", &error))?;
-
-        let status = response.status();
-        let body = response
+            .post("v1/embeddings", &json!({ "input": texts }))
+            .await?
             .text()
+            .await
             .map_err(|error| self.sidecar.map_transport_error("embeddings read", &error))?;
-        if !status.is_success() {
-            return Err(map_http_error("embeddings", status, &body));
-        }
-
         let parsed: Value = serde_json::from_str(&body).map_err(|error| {
             ModelError::new(
                 ModelErrorCode::InferenceFailed,
@@ -1120,10 +1101,20 @@ impl EmbeddingSession for LlamaEmbeddingSession {
     }
 
     fn embed(&self, request: &EmbedRequest) -> Result<TensorData, ModelError> {
+        self.embed_cancellable(request, &RequestCancellation::default())
+    }
+
+    fn embed_cancellable(
+        &self,
+        request: &EmbedRequest,
+        cancel: &RequestCancellation,
+    ) -> Result<TensorData, ModelError> {
+        cancel.check()?;
         if request.texts.is_empty() {
             return pack_embeddings_tensor(Vec::new(), self.dimensions, request.normalize);
         }
-        let vectors = self.fetch_embeddings(&request.texts)?;
+        let vectors = run_cancellable(cancel, self.fetch_embeddings(&request.texts))?;
+        cancel.check()?;
         pack_embeddings_tensor(vectors, self.dimensions, request.normalize)
     }
 }
@@ -1224,11 +1215,8 @@ impl ModelBackend for LlamaCppBackend {
             embedding: false,
         };
 
-        let sidecar = ManagedLlamaSidecar::start(
-            self.spawner.as_ref(),
-            &spec,
-            self.startup_timeout,
-        )?;
+        let sidecar =
+            ManagedLlamaSidecar::start(self.spawner.as_ref(), &spec, self.startup_timeout)?;
         Ok(Box::new(LlamaTextSession {
             sidecar,
             context_length,
@@ -1257,11 +1245,8 @@ impl ModelBackend for LlamaCppBackend {
             embedding: true,
         };
 
-        let sidecar = ManagedLlamaSidecar::start(
-            self.spawner.as_ref(),
-            &spec,
-            self.startup_timeout,
-        )?;
+        let sidecar =
+            ManagedLlamaSidecar::start(self.spawner.as_ref(), &spec, self.startup_timeout)?;
 
         let mut session = LlamaEmbeddingSession {
             sidecar,
@@ -1269,7 +1254,7 @@ impl ModelBackend for LlamaCppBackend {
         };
 
         if session.dimensions == 0 {
-            let probe = session.fetch_embeddings(&[String::from(" ")])?;
+            let probe = block_on(session.fetch_embeddings(&[String::from(" ")]))?;
             session.dimensions = probe.first().map_or(0, Vec::len);
         }
 

@@ -121,6 +121,51 @@ describe("binary tensor packet codec", () => {
 		expect(encoded.byteLength).toBe(payloadStart + 12);
 	});
 
+	it("checks all ranges before copying and preserves header order", () => {
+		const packet = (ranges: [number, number][]) => {
+			const tensors = ranges.map(([byteOffset, byteLength], i) => ({
+				name: String(i),
+				dtype: "u8",
+				dims: [byteLength],
+				byteOffset,
+				byteLength,
+			}));
+			const header = new TextEncoder().encode(JSON.stringify({ tensors }));
+			const payloadLength = Math.max(
+				...ranges.map(([start, len]) => start + len),
+			);
+			const bytes = new Uint8Array(
+				((12 + header.length + 7) & ~7) + payloadLength,
+			);
+			bytes.set([0x41, 0x4d, 0x4c, 0x54, 1]);
+			new DataView(bytes.buffer).setUint32(8, header.length, true);
+			bytes.set(header, 12);
+			return bytes;
+		};
+
+		for (const offset of [0, 8]) {
+			const bytes = packet([
+				[offset, 16],
+				[0, 16],
+			]);
+			expect(() => decodeTensorPacket(bytes)).toThrowError(/overlap/);
+		}
+		const bytes = packet([
+			[16, 8],
+			[8, 0],
+			[0, 16],
+		]);
+		const tensors = decodeTensorPacket(bytes);
+		expect(tensors.map((tensor) => tensor.name)).toEqual(["0", "1", "2"]);
+		expect(tensors[1].data).toHaveLength(0);
+		const oversized = packet(
+			Array.from({ length: 129 }, () => [0, 2 * 1024 * 1024]),
+		);
+		expect(() => decodeTensorPacket(oversized)).toThrowError(
+			/exceeds packet limit/,
+		);
+	});
+
 	it("rejects malformed headers, bad alignment, duplicates, and overflows", () => {
 		expect(() => decodeTensorPacket(new Uint8Array([1, 2, 3]))).toThrowError(
 			ModelRuntimeError,

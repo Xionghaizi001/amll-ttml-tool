@@ -27,7 +27,7 @@ use super::{
     ort_backend::OrtBackend,
     packet::{decode_tensor_packet, encode_tensor_packet},
     registry::ModelRegistry,
-    session_manager::{ModelSessionManager, SessionBudget},
+    session_manager::{ModelSessionManager, RequestCancellation, SessionBudget},
 };
 
 // ---------------------------------------------------------------------------
@@ -73,6 +73,8 @@ struct MockServerControl {
     recorded_completion_requests: Mutex<Vec<Value>>,
     spawn_count: AtomicUsize,
     simulate_slow_stream: AtomicBool,
+    next_stream: Mutex<Option<&'static str>>,
+    cancel_before_headers: Mutex<Option<RequestCancellation>>,
 }
 
 impl MockServerControl {
@@ -85,6 +87,8 @@ impl MockServerControl {
             recorded_completion_requests: Mutex::new(Vec::new()),
             spawn_count: AtomicUsize::new(0),
             simulate_slow_stream: AtomicBool::new(false),
+            next_stream: Mutex::new(None),
+            cancel_before_headers: Mutex::new(None),
         }
     }
 
@@ -144,7 +148,10 @@ impl LlamaProcessSpawner for MockLlamaSpawner {
         let listener = TcpListener::bind((spec.host.as_str(), spec.port)).map_err(|error| {
             ModelError::new(
                 ModelErrorCode::InferenceFailed,
-                format!("mock llama server failed to bind port {}: {error}", spec.port),
+                format!(
+                    "mock llama server failed to bind port {}: {error}",
+                    spec.port
+                ),
             )
         })?;
         listener.set_nonblocking(true).unwrap();
@@ -190,11 +197,7 @@ fn send_http_json(stream: &mut TcpStream, status: &str, body: &Value) {
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_mock_connection(
-    mut stream: TcpStream,
-    expected_auth: &str,
-    control: &MockServerControl,
-) {
+fn handle_mock_connection(mut stream: TcpStream, expected_auth: &str, control: &MockServerControl) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut request_line = String::new();
     if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
@@ -240,11 +243,28 @@ fn handle_mock_connection(
         return;
     }
 
+    let pending_cancel = control.cancel_before_headers.lock().unwrap().take();
+    if let Some(cancel) = pending_cancel {
+        cancel.cancel();
+        // No headers or tokens. The worker must close this connection on cancellation.
+        let _ = stream.read(&mut [0]);
+        return;
+    }
+    let next_stream = control.next_stream.lock().unwrap().take();
+    if let Some(frames) = next_stream {
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{frames}"
+        );
+        return;
+    }
     match path {
         "/health" => {
             let remaining = control.health_warmup_remaining.load(Ordering::Acquire);
             if remaining > 0 {
-                control.health_warmup_remaining.fetch_sub(1, Ordering::AcqRel);
+                control
+                    .health_warmup_remaining
+                    .fetch_sub(1, Ordering::AcqRel);
                 send_http_json(
                     &mut stream,
                     "503 Service Unavailable",
@@ -282,7 +302,8 @@ fn handle_mock_connection(
                 return;
             }
 
-            let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            let header =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
             if stream.write_all(header.as_bytes()).is_err() {
                 return;
             }
@@ -333,7 +354,8 @@ fn handle_mock_connection(
                 .unwrap()
                 .push(req);
 
-            let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            let header =
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
             if stream.write_all(header.as_bytes()).is_err() {
                 return;
             }
@@ -735,6 +757,28 @@ fn llama_text_session_supports_json_schema_streaming_cancel_and_crash_recovery()
         .unwrap_err();
     assert_eq!(overflow_err.code, ModelErrorCode::ContextOverflow);
 
+    for mode in [
+        json!({"kind":"chat", "messages":[]}),
+        json!({"kind":"complete","prompt":"x"}),
+    ] {
+        let request: TextGenerateRequest = serde_json::from_value(json!({"mode":mode})).unwrap();
+        for frames in [
+            "data: {\"error\":{\"message\":\"failed\"}}\n\ndata: [DONE]\n\n",
+            "data: {\"content\":\"partial\",\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+        ] {
+            *control.next_stream.lock().unwrap() = Some(frames);
+            let error = session.generate(&request, &mut |_| true).unwrap_err();
+            assert_eq!(error.code, ModelErrorCode::InferenceFailed);
+        }
+        let cancel = RequestCancellation::default();
+        *control.cancel_before_headers.lock().unwrap() = Some(cancel.clone());
+        let error = session
+            .generate_cancellable(&request, &mut |_| true, &cancel)
+            .unwrap_err();
+        assert_eq!(error.code, ModelErrorCode::Cancelled);
+        assert!(session.is_healthy());
+    }
+
     // 6. Streaming cancellation (on_chunk returns false after first chunk)
     control.simulate_slow_stream.store(true, Ordering::Release);
     let mut seen_before_cancel = 0_u32;
@@ -849,6 +893,19 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
     let (gguf_session, _, _g1) = manager
         .acquire_embedding_session(&gguf_opened.session_id, Some("plugin:i18n-align"), None)
         .unwrap();
+    let cancel = RequestCancellation::default();
+    *control.cancel_before_headers.lock().unwrap() = Some(cancel.clone());
+    let error = gguf_session
+        .embed_cancellable(
+            &EmbedRequest {
+                texts: vec!["cancel".into()],
+                normalize: false,
+            },
+            &cancel,
+        )
+        .unwrap_err();
+    assert_eq!(error.code, ModelErrorCode::Cancelled);
+    assert!(gguf_session.is_healthy());
     let norm_tensor = gguf_session
         .embed(&EmbedRequest {
             texts: vec!["line one".into(), "line two".into()],

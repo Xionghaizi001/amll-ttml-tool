@@ -85,12 +85,14 @@ pub struct ImportModelOptions {
 fn lock_registry(
     registry: &Mutex<ModelRegistry>,
 ) -> Result<std::sync::MutexGuard<'_, ModelRegistry>, ModelError> {
-    registry.lock().map_err(|_| {
+    let guard = registry.lock().map_err(|_| {
         ModelError::new(
             ModelErrorCode::InferenceFailed,
             "model registry state unavailable",
         )
-    })
+    })?;
+    guard.ensure_available()?;
+    Ok(guard)
 }
 
 fn map_join_error(error: &tauri::Error) -> ModelError {
@@ -348,8 +350,14 @@ pub async fn models_run_tensor(
         None => None,
     };
 
+    let (session, cancel_token, guard) = sessions_state.0.acquire_tensor_session(
+        &session_id,
+        expected_owner.as_deref(),
+        request_id,
+    )?;
+
     let packet_bytes = match request.body() {
-        InvokeBody::Raw(bytes) => bytes.clone(),
+        InvokeBody::Raw(bytes) => bytes,
         InvokeBody::Json(_) => {
             return Err(ModelError::new(
                 ModelErrorCode::InvalidInput,
@@ -358,22 +366,18 @@ pub async fn models_run_tensor(
         }
     };
 
-    let input_tensors = decode_tensor_packet(&packet_bytes)?;
-    let (session, cancel_token, _in_flight_guard) = sessions_state.0.acquire_tensor_session(
-        &session_id,
-        expected_owner.as_deref(),
-        request_id,
-    )?;
-
+    let input_tensors = decode_tensor_packet(packet_bytes)?;
     let worker_cancel = cancel_token.clone();
     let inference_task = spawn_blocking(move || {
+        // Drop the backend handle before returning its slot to the scheduler.
+        let (_guard, session) = (guard, session);
         if worker_cancel.is_cancelled() {
             return Err(ModelError::new(
                 ModelErrorCode::Cancelled,
                 "tensor inference cancelled before execution",
             ));
         }
-        let outputs = session.run(input_tensors)?;
+        let outputs = session.run_cancellable(input_tensors, &worker_cancel)?;
         if worker_cancel.is_cancelled() {
             return Err(ModelError::new(
                 ModelErrorCode::Cancelled,
@@ -563,23 +567,24 @@ pub async fn models_generate_text(
     timeout_ms: Option<u64>,
 ) -> Result<TextGenerateResult, ModelError> {
     let sessions = Arc::clone(&sessions_state.0);
-    let (session, cancel_token, _guard) =
+    let (session, cancel_token, guard) =
         sessions.acquire_text_session(&session_id, owner.as_deref(), request_id)?;
 
     let worker_cancel = cancel_token.clone();
     let generation_task = spawn_blocking(move || {
+        // Drop the backend handle before returning its slot to the scheduler.
+        let (_guard, session) = (guard, session);
         if worker_cancel.is_cancelled() {
             return Err(ModelError::new(
                 ModelErrorCode::Cancelled,
                 "text generation cancelled before execution",
             ));
         }
-        session.generate(&request, &mut |chunk| {
-            if worker_cancel.is_cancelled() {
-                return false;
-            }
-            on_chunk.send(chunk).is_ok()
-        })
+        session.generate_cancellable(
+            &request,
+            &mut |chunk| !worker_cancel.is_cancelled() && on_chunk.send(chunk).is_ok(),
+            &worker_cancel,
+        )
     });
 
     let outcome = match timeout_ms.filter(|&ms| ms > 0) {
@@ -662,18 +667,20 @@ pub async fn models_embed(
     timeout_ms: Option<u64>,
 ) -> Result<Response, ModelError> {
     let sessions = Arc::clone(&sessions_state.0);
-    let (session, cancel_token, _guard) =
+    let (session, cancel_token, guard) =
         sessions.acquire_embedding_session(&session_id, owner.as_deref(), request_id)?;
 
     let worker_cancel = cancel_token.clone();
     let embed_task = spawn_blocking(move || {
+        // Drop the backend handle before returning its slot to the scheduler.
+        let (_guard, session) = (guard, session);
         if worker_cancel.is_cancelled() {
             return Err(ModelError::new(
                 ModelErrorCode::Cancelled,
                 "embedding cancelled before execution",
             ));
         }
-        let tensor = session.embed(&request)?;
+        let tensor = session.embed_cancellable(&request, &worker_cancel)?;
         if worker_cancel.is_cancelled() {
             return Err(ModelError::new(
                 ModelErrorCode::Cancelled,

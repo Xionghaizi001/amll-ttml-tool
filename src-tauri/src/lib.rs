@@ -114,8 +114,18 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
             log::info!("Starting AMLL TTML Tool {}", app.package_info().version);
-            let models_dir = app.path().app_data_dir()?.join("models");
-            let model_registry = models::commands::ModelRegistryState::load_or_init(models_dir)?;
+            let model_registry = app.path().app_data_dir()
+                .map_err(|_| models::error::ModelError::new(
+                    models::error::ModelErrorCode::InvalidModel,
+                    "model storage unavailable",
+                ))
+                .and_then(|dir| models::commands::ModelRegistryState::load_or_init(dir.join("models")))
+                .unwrap_or_else(|error| {
+                    log::error!("Model registry unavailable: {error}");
+                    models::commands::ModelRegistryState(std::sync::Arc::new(std::sync::Mutex::new(
+                        models::registry::ModelRegistry::unavailable(error),
+                    )))
+                });
             app.manage(model_registry);
             #[cfg(target_os = "macos")]
             {
