@@ -8,21 +8,26 @@ use serde::Deserialize;
 use tauri::{
     Manager, State, Webview, WebviewWindow,
     async_runtime::spawn_blocking,
-    ipc::{InvokeBody, Request, Response},
+    ipc::{Channel, InvokeBody, Request, Response},
     webview::{PageLoadEvent, PageLoadPayload},
 };
 use tauri_plugin_dialog::DialogExt;
 
 use super::{
-    engine::TensorSessionOptions,
+    engine::{EmbeddingSessionOptions, TensorSessionOptions, TextSessionOptions},
     error::{ModelError, ModelErrorCode},
-    inference::{TokenizeOptions, TokenizeResult},
+    inference::{
+        EmbedRequest, TextGenerateChunk, TextGenerateRequest, TextGenerateResult, TokenizeOptions,
+        TokenizeResult,
+    },
+    llama_backend::LlamaCppBackend,
     metadata::{ModelImportMode, ModelRecord, RuntimeInfo},
     ort_backend::OrtBackend,
     packet::{decode_tensor_packet, encode_tensor_packet},
     registry::{ModelListFilter, ModelMetaPatch, ModelRegistry},
     session_manager::{
-        ActiveSessionSummary, ModelSessionManager, OpenedTensorSession, SessionBudget,
+        ActiveSessionSummary, ModelSessionManager, OpenedEmbeddingSession, OpenedTensorSession,
+        OpenedTextSession, SessionBudget,
     },
 };
 
@@ -39,7 +44,10 @@ impl ModelSessionManagerState {
     #[must_use]
     pub fn default_desktop() -> Self {
         Self(Arc::new(ModelSessionManager::new(
-            vec![Arc::new(OrtBackend::new())],
+            vec![
+                Arc::new(OrtBackend::new()),
+                Arc::new(LlamaCppBackend::new()),
+            ],
             SessionBudget::default(),
         )))
     }
@@ -497,4 +505,227 @@ pub async fn models_detokenize(
     })
     .await
     .map_err(|error| map_join_error(&error))?
+}
+
+#[tauri::command]
+pub async fn models_open_text_session(
+    registry_state: State<'_, ModelRegistryState>,
+    sessions_state: State<'_, ModelSessionManagerState>,
+    owner: String,
+    model_id: String,
+    options: Option<TextSessionOptions>,
+) -> Result<OpenedTextSession, ModelError> {
+    let registry = Arc::clone(&registry_state.0);
+    let sessions = Arc::clone(&sessions_state.0);
+    let options = options.unwrap_or_default();
+
+    spawn_blocking(move || {
+        let (format, files) = {
+            let guard = lock_registry(&registry)?;
+            let record = guard.get(&model_id)?;
+            let files = guard.resolve_files(&model_id)?;
+            drop(guard);
+            (record.format, files)
+        };
+        sessions.open_text_session_blocking(&owner, &model_id, format, &files, &options)
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
+}
+
+#[tauri::command]
+pub async fn models_count_tokens(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    session_id: String,
+    text: String,
+    owner: Option<String>,
+) -> Result<u32, ModelError> {
+    let sessions = Arc::clone(&sessions_state.0);
+    let (session, _cancel, _guard) =
+        sessions.acquire_text_session(&session_id, owner.as_deref(), None)?;
+    let result = spawn_blocking(move || session.count_tokens(&text))
+        .await
+        .map_err(|error| map_join_error(&error))?;
+    if result.is_err() {
+        let _ = sessions.evict_if_unhealthy(&session_id);
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn models_generate_text(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    session_id: String,
+    request: TextGenerateRequest,
+    on_chunk: Channel<TextGenerateChunk>,
+    request_id: Option<String>,
+    owner: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<TextGenerateResult, ModelError> {
+    let sessions = Arc::clone(&sessions_state.0);
+    let (session, cancel_token, _guard) =
+        sessions.acquire_text_session(&session_id, owner.as_deref(), request_id)?;
+
+    let worker_cancel = cancel_token.clone();
+    let generation_task = spawn_blocking(move || {
+        if worker_cancel.is_cancelled() {
+            return Err(ModelError::new(
+                ModelErrorCode::Cancelled,
+                "text generation cancelled before execution",
+            ));
+        }
+        session.generate(&request, &mut |chunk| {
+            if worker_cancel.is_cancelled() {
+                return false;
+            }
+            on_chunk.send(chunk).is_ok()
+        })
+    });
+
+    let outcome = match timeout_ms.filter(|&ms| ms > 0) {
+        Some(ms) => {
+            let sleep = tokio::time::sleep(Duration::from_millis(ms));
+            tokio::pin!(sleep);
+            tokio::select! {
+                result = generation_task => {
+                    result.map_err(|error| map_join_error(&error))?
+                }
+                () = cancel_token.cancelled() => {
+                    Err(ModelError::new(
+                        ModelErrorCode::Cancelled,
+                        "text generation cancelled",
+                    ))
+                }
+                () = &mut sleep => {
+                    cancel_token.cancel();
+                    Err(ModelError::new(
+                        ModelErrorCode::Timeout,
+                        format!("text generation timed out after {ms} ms"),
+                    ))
+                }
+            }
+        }
+        None => {
+            tokio::select! {
+                result = generation_task => {
+                    result.map_err(|error| map_join_error(&error))?
+                }
+                () = cancel_token.cancelled() => {
+                    Err(ModelError::new(
+                        ModelErrorCode::Cancelled,
+                        "text generation cancelled",
+                    ))
+                }
+            }
+        }
+    };
+
+    if outcome.is_err() {
+        let _ = sessions.evict_if_unhealthy(&session_id);
+    }
+    outcome
+}
+
+#[tauri::command]
+pub async fn models_open_embedding_session(
+    registry_state: State<'_, ModelRegistryState>,
+    sessions_state: State<'_, ModelSessionManagerState>,
+    owner: String,
+    model_id: String,
+    options: Option<EmbeddingSessionOptions>,
+) -> Result<OpenedEmbeddingSession, ModelError> {
+    let registry = Arc::clone(&registry_state.0);
+    let sessions = Arc::clone(&sessions_state.0);
+    let options = options.unwrap_or_default();
+
+    spawn_blocking(move || {
+        let (format, files) = {
+            let guard = lock_registry(&registry)?;
+            let record = guard.get(&model_id)?;
+            let files = guard.resolve_files(&model_id)?;
+            drop(guard);
+            (record.format, files)
+        };
+        sessions.open_embedding_session_blocking(&owner, &model_id, format, &files, &options)
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
+}
+
+#[tauri::command]
+pub async fn models_embed(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    session_id: String,
+    request: EmbedRequest,
+    request_id: Option<String>,
+    owner: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<Response, ModelError> {
+    let sessions = Arc::clone(&sessions_state.0);
+    let (session, cancel_token, _guard) =
+        sessions.acquire_embedding_session(&session_id, owner.as_deref(), request_id)?;
+
+    let worker_cancel = cancel_token.clone();
+    let embed_task = spawn_blocking(move || {
+        if worker_cancel.is_cancelled() {
+            return Err(ModelError::new(
+                ModelErrorCode::Cancelled,
+                "embedding cancelled before execution",
+            ));
+        }
+        let tensor = session.embed(&request)?;
+        if worker_cancel.is_cancelled() {
+            return Err(ModelError::new(
+                ModelErrorCode::Cancelled,
+                "embedding cancelled",
+            ));
+        }
+        encode_tensor_packet(&[tensor])
+    });
+
+    let encoded_output = match timeout_ms.filter(|&ms| ms > 0) {
+        Some(ms) => {
+            let sleep = tokio::time::sleep(Duration::from_millis(ms));
+            tokio::pin!(sleep);
+            tokio::select! {
+                result = embed_task => {
+                    result.map_err(|error| map_join_error(&error))?
+                }
+                () = cancel_token.cancelled() => {
+                    Err(ModelError::new(
+                        ModelErrorCode::Cancelled,
+                        "embedding cancelled",
+                    ))
+                }
+                () = &mut sleep => {
+                    cancel_token.cancel();
+                    Err(ModelError::new(
+                        ModelErrorCode::Timeout,
+                        format!("embedding timed out after {ms} ms"),
+                    ))
+                }
+            }
+        }
+        None => {
+            tokio::select! {
+                result = embed_task => {
+                    result.map_err(|error| map_join_error(&error))?
+                }
+                () = cancel_token.cancelled() => {
+                    Err(ModelError::new(
+                        ModelErrorCode::Cancelled,
+                        "embedding cancelled",
+                    ))
+                }
+            }
+        }
+    };
+
+    match encoded_output {
+        Ok(bytes) => Ok(Response::new(bytes)),
+        Err(error) => {
+            let _ = sessions.evict_if_unhealthy(&session_id);
+            Err(error)
+        }
+    }
 }

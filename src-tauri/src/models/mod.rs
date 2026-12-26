@@ -1,11 +1,13 @@
 #![allow(dead_code)]
 
 pub mod commands;
+pub mod embedding_utils;
 pub mod engine;
 pub mod error;
 pub mod fs_utils;
 pub mod gguf_probe;
 pub mod inference;
+pub mod llama_backend;
 pub mod metadata;
 pub mod ort_backend;
 pub mod packet;
@@ -25,3 +27,7 @@ mod registry_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/models_runtime.rs"]
 mod runtime_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/models_llm_embedding.rs"]
+mod llm_embedding_tests;

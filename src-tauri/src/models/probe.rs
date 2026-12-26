@@ -261,6 +261,7 @@ pub fn probe_model_dir(dir: &Path) -> Result<ProbedModel, ModelError> {
         let mut capabilities = vec![ModelCapability::Tensor];
         if scan.has_tokenizer {
             capabilities.push(ModelCapability::Tokenizer);
+            capabilities.push(ModelCapability::Embedding);
         }
         return Ok(ProbedModel {
             default_name,

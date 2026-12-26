@@ -161,6 +161,11 @@ pub fn run() {
             models::commands::models_list_sessions,
             models::commands::models_tokenize,
             models::commands::models_detokenize,
+            models::commands::models_open_text_session,
+            models::commands::models_count_tokens,
+            models::commands::models_generate_text,
+            models::commands::models_open_embedding_session,
+            models::commands::models_embed,
         ])
         .run(tauri::generate_context!())
         .inspect_err(|error| log::error!("Tauri startup failed: {error}"))

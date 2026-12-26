@@ -74,6 +74,10 @@ pub trait TensorSession: Send + Sync {
 pub trait TextGenerationSession: Send + Sync {
     fn context_length(&self) -> u32;
 
+    fn is_healthy(&self) -> bool {
+        true
+    }
+
     /// Counts tokens for a prompt string under the active model's tokenizer.
     ///
     /// # Errors
@@ -94,6 +98,10 @@ pub trait TextGenerationSession: Send + Sync {
 
 pub trait EmbeddingSession: Send + Sync {
     fn dimensions(&self) -> usize;
+
+    fn is_healthy(&self) -> bool {
+        true
+    }
 
     /// Embeds a batch of strings, returning a `[batch, dimensions]` `f32` tensor.
     ///

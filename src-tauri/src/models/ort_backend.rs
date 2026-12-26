@@ -11,10 +11,13 @@ use ort::{
 };
 
 use super::{
+    embedding_utils::pack_embeddings_tensor,
     engine::{
-        ModelBackend, ResolvedModelFiles, TensorSession, TensorSessionOptions, TokenizerHandle,
+        EmbeddingSession, EmbeddingSessionOptions, ModelBackend, ResolvedModelFiles, TensorSession,
+        TensorSessionOptions, TokenizerHandle,
     },
     error::{ModelError, ModelErrorCode},
+    inference::{EmbedRequest, TokenizeOptions},
     metadata::{ExecutionProvider, ModelCapability, ModelFormat, TensorDType, TensorSpec},
     packet::{TensorData, checked_tensor_byte_len},
     tokenizer_adapter::HfTokenizerHandle,
@@ -446,6 +449,235 @@ impl TensorSession for OrtTensorSession {
     }
 }
 
+fn build_int_input_tensor(
+    name: &str,
+    dtype: TensorDType,
+    batch: usize,
+    seq_len: usize,
+    values: &[i64],
+) -> Result<TensorData, ModelError> {
+    match dtype {
+        TensorDType::I64 => {
+            let mut bytes = Vec::with_capacity(values.len() * 8);
+            for &v in values {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            Ok(TensorData {
+                name: name.to_owned(),
+                dtype: TensorDType::I64,
+                dims: vec![batch, seq_len],
+                data: bytes,
+            })
+        }
+        TensorDType::I32 => {
+            let mut bytes = Vec::with_capacity(values.len() * 4);
+            for &v in values {
+                let narrowed = i32::try_from(v).map_err(|_| {
+                    ModelError::new(
+                        ModelErrorCode::InvalidInput,
+                        format!("input '{name}' value {v} exceeds i32 range"),
+                    )
+                })?;
+                bytes.extend_from_slice(&narrowed.to_le_bytes());
+            }
+            Ok(TensorData {
+                name: name.to_owned(),
+                dtype: TensorDType::I32,
+                dims: vec![batch, seq_len],
+                data: bytes,
+            })
+        }
+        other => Err(ModelError::new(
+            ModelErrorCode::InvalidModel,
+            format!("ONNX embedding input '{name}' has unsupported integer dtype {other:?}"),
+        )),
+    }
+}
+
+fn select_embedding_output_spec(outputs: &[TensorSpec]) -> Result<&TensorSpec, ModelError> {
+    const PREFERRED_NAMES: &[&str] = &[
+        "sentence_embedding",
+        "pooler_output",
+        "embeddings",
+        "last_hidden_state",
+        "token_embeddings",
+    ];
+
+    for preferred in PREFERRED_NAMES {
+        if let Some(spec) = outputs.iter().find(|spec| {
+            spec.name.eq_ignore_ascii_case(preferred)
+                && spec.dtype == TensorDType::F32
+                && matches!(spec.dims.len(), 2 | 3)
+        }) {
+            return Ok(spec);
+        }
+    }
+
+    outputs
+        .iter()
+        .find(|spec| spec.dtype == TensorDType::F32 && matches!(spec.dims.len(), 2 | 3))
+        .ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::InvalidModel,
+                "ONNX embedding model must have a rank-2 or rank-3 f32 output tensor",
+            )
+        })
+}
+
+fn pool_embedding_output(
+    tensor: &TensorData,
+    batch: usize,
+    seq_len: usize,
+    attention_mask: &[i64],
+) -> Result<Vec<Vec<f32>>, ModelError> {
+    if tensor.dtype != TensorDType::F32 {
+        return Err(ModelError::new(
+            ModelErrorCode::InferenceFailed,
+            format!("expected f32 embedding output, got {:?}", tensor.dtype),
+        ));
+    }
+    let floats: Vec<f32> = tensor
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect();
+
+    match tensor.dims.as_slice() {
+        [out_batch, hidden] if *out_batch == batch && *hidden > 0 => {
+            let mut vectors = Vec::with_capacity(batch);
+            for b in 0..batch {
+                let start = b * hidden;
+                vectors.push(floats[start..start + hidden].to_vec());
+            }
+            Ok(vectors)
+        }
+        [out_batch, out_seq, hidden] if *out_batch == batch && *out_seq == seq_len && *hidden > 0 => {
+            let mut vectors = Vec::with_capacity(batch);
+            for b in 0..batch {
+                let mut acc = vec![0.0_f32; *hidden];
+                let mut mask_sum = 0.0_f32;
+                for t in 0..seq_len {
+                    let mask_val = if attention_mask[b * seq_len + t] > 0 {
+                        1.0_f32
+                    } else {
+                        0.0_f32
+                    };
+                    if mask_val > 0.0 {
+                        mask_sum += mask_val;
+                        let offset = (b * seq_len + t) * hidden;
+                        for d in 0..*hidden {
+                            acc[d] += floats[offset + d];
+                        }
+                    }
+                }
+                let denom = if mask_sum > 0.0 { mask_sum } else { 1.0_f32 };
+                for value in &mut acc {
+                    *value /= denom;
+                }
+                vectors.push(acc);
+            }
+            Ok(vectors)
+        }
+        other => Err(ModelError::new(
+            ModelErrorCode::InferenceFailed,
+            format!(
+                "unexpected ONNX embedding output shape {other:?} for batch={batch}, seq_len={seq_len}"
+            ),
+        )),
+    }
+}
+
+pub struct OrtEmbeddingSession {
+    tensor_session: OrtTensorSession,
+    tokenizer: HfTokenizerHandle,
+    input_ids_spec: (String, TensorDType),
+    attention_mask_spec: Option<(String, TensorDType)>,
+    token_type_ids_spec: Option<(String, TensorDType)>,
+    output_name: String,
+    dimensions: usize,
+}
+
+impl OrtEmbeddingSession {
+    fn compute_vectors(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ModelError> {
+        let mut encoded = Vec::with_capacity(texts.len());
+        let mut max_len: usize = 1;
+        for text in texts {
+            let tokens = self
+                .tokenizer
+                .encode(text, TokenizeOptions { add_special_tokens: true })?;
+            max_len = max_len.max(tokens.ids.len());
+            encoded.push(tokens);
+        }
+
+        let batch = texts.len();
+        let total = batch.saturating_mul(max_len);
+        let mut input_ids = vec![0_i64; total];
+        let mut attention_mask = vec![0_i64; total];
+
+        for (b, item) in encoded.iter().enumerate() {
+            let row_offset = b * max_len;
+            for (t, &id) in item.ids.iter().enumerate() {
+                input_ids[row_offset + t] = i64::from(id);
+                attention_mask[row_offset + t] =
+                    i64::from(item.attention_mask.get(t).copied().unwrap_or(1));
+            }
+        }
+
+        let mut inputs = Vec::with_capacity(3);
+        inputs.push(build_int_input_tensor(
+            &self.input_ids_spec.0,
+            self.input_ids_spec.1,
+            batch,
+            max_len,
+            &input_ids,
+        )?);
+        if let Some((name, dtype)) = &self.attention_mask_spec {
+            inputs.push(build_int_input_tensor(
+                name,
+                *dtype,
+                batch,
+                max_len,
+                &attention_mask,
+            )?);
+        }
+        if let Some((name, dtype)) = &self.token_type_ids_spec {
+            let zeros = vec![0_i64; total];
+            inputs.push(build_int_input_tensor(name, *dtype, batch, max_len, &zeros)?);
+        }
+
+        let outputs = self.tensor_session.run(inputs)?;
+        let selected = outputs
+            .iter()
+            .find(|tensor| tensor.name == self.output_name)
+            .or_else(|| outputs.first())
+            .ok_or_else(|| {
+                ModelError::new(
+                    ModelErrorCode::InferenceFailed,
+                    "ONNX embedding model produced no outputs",
+                )
+            })?;
+
+        pool_embedding_output(selected, batch, max_len, &attention_mask)
+    }
+}
+
+impl EmbeddingSession for OrtEmbeddingSession {
+    fn dimensions(&self) -> usize {
+        self.dimensions
+    }
+
+    fn embed(&self, request: &EmbedRequest) -> Result<TensorData, ModelError> {
+        if request.texts.is_empty() {
+            return pack_embeddings_tensor(Vec::new(), self.dimensions, request.normalize);
+        }
+        let vectors = self.compute_vectors(&request.texts)?;
+        pack_embeddings_tensor(vectors, self.dimensions, request.normalize)
+    }
+}
+
 impl ModelBackend for OrtBackend {
     fn name(&self) -> &'static str {
         "ort"
@@ -456,7 +688,11 @@ impl ModelBackend for OrtBackend {
     }
 
     fn supported_capabilities(&self) -> &'static [ModelCapability] {
-        &[ModelCapability::Tensor, ModelCapability::Tokenizer]
+        &[
+            ModelCapability::Tensor,
+            ModelCapability::Tokenizer,
+            ModelCapability::Embedding,
+        ]
     }
 
     fn supported_providers(&self) -> Vec<ExecutionProvider> {
@@ -470,6 +706,89 @@ impl ModelBackend for OrtBackend {
         files: &ResolvedModelFiles,
         options: &TensorSessionOptions,
     ) -> Result<Box<dyn TensorSession>, ModelError> {
+        let session = self.open_raw_tensor_session(files, options)?;
+        Ok(Box::new(session))
+    }
+
+    fn open_embedding_session(
+        &self,
+        files: &ResolvedModelFiles,
+        options: &EmbeddingSessionOptions,
+    ) -> Result<Box<dyn EmbeddingSession>, ModelError> {
+        let tokenizer_path = files.tokenizer_path.as_deref().ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::InvalidModel,
+                "ONNX embedding model requires a companion tokenizer.json file",
+            )
+        })?;
+        let tokenizer = HfTokenizerHandle::from_file(tokenizer_path)?;
+
+        let tensor_opts = TensorSessionOptions {
+            provider: options.provider,
+            intra_threads: options.threads,
+            inter_threads: None,
+        };
+        let tensor_session = self.open_raw_tensor_session(files, &tensor_opts)?;
+
+        let input_ids_spec = tensor_session
+            .inputs
+            .iter()
+            .find(|spec| spec.name.eq_ignore_ascii_case("input_ids"))
+            .or_else(|| {
+                tensor_session
+                    .inputs
+                    .iter()
+                    .find(|spec| matches!(spec.dtype, TensorDType::I64 | TensorDType::I32))
+            })
+            .map(|spec| (spec.name.clone(), spec.dtype))
+            .ok_or_else(|| {
+                ModelError::new(
+                    ModelErrorCode::InvalidModel,
+                    "ONNX embedding model is missing an integer input_ids tensor",
+                )
+            })?;
+
+        let attention_mask_spec = tensor_session
+            .inputs
+            .iter()
+            .find(|spec| spec.name.eq_ignore_ascii_case("attention_mask"))
+            .map(|spec| (spec.name.clone(), spec.dtype));
+
+        let token_type_ids_spec = tensor_session
+            .inputs
+            .iter()
+            .find(|spec| spec.name.eq_ignore_ascii_case("token_type_ids"))
+            .map(|spec| (spec.name.clone(), spec.dtype));
+
+        let output_spec = select_embedding_output_spec(&tensor_session.outputs)?;
+        let output_name = output_spec.name.clone();
+        let static_dims = output_spec.dims.last().copied().flatten().unwrap_or(0);
+
+        let mut embedding_session = OrtEmbeddingSession {
+            tensor_session,
+            tokenizer,
+            input_ids_spec,
+            attention_mask_spec,
+            token_type_ids_spec,
+            output_name,
+            dimensions: static_dims,
+        };
+
+        if embedding_session.dimensions == 0 {
+            let probed = embedding_session.compute_vectors(&[String::from(" ")])?;
+            embedding_session.dimensions = probed.first().map_or(0, Vec::len);
+        }
+
+        Ok(Box::new(embedding_session))
+    }
+}
+
+impl OrtBackend {
+    fn open_raw_tensor_session(
+        &self,
+        files: &ResolvedModelFiles,
+        options: &TensorSessionOptions,
+    ) -> Result<OrtTensorSession, ModelError> {
         let env = self.environment()?;
         let preferred = build_ep_chain(options.provider);
         let session = match commit_ort_session(env, files, options, preferred) {
@@ -511,11 +830,11 @@ impl ModelBackend for OrtBackend {
             .map(HfTokenizerHandle::from_file)
             .transpose()?;
 
-        Ok(Box::new(OrtTensorSession {
+        Ok(OrtTensorSession {
             session: Mutex::new(session),
             inputs,
             outputs,
             tokenizer,
-        }))
+        })
     }
 }

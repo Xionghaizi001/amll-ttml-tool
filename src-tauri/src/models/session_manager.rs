@@ -62,6 +62,22 @@ pub struct OpenedTensorSession {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OpenedTextSession {
+    pub session_id: String,
+    pub model_id: String,
+    pub context_length: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedEmbeddingSession {
+    pub session_id: String,
+    pub model_id: String,
+    pub dimensions: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActiveSessionSummary {
     pub session_id: String,
     pub model_id: String,
@@ -85,6 +101,14 @@ impl SessionHandle {
             Self::Tensor(_) => SessionKind::Tensor,
             Self::Text(_) => SessionKind::TextGeneration,
             Self::Embedding(_) => SessionKind::Embedding,
+        }
+    }
+
+    fn is_healthy(&self) -> bool {
+        match self {
+            Self::Tensor(_) => true,
+            Self::Text(session) => session.is_healthy(),
+            Self::Embedding(session) => session.is_healthy(),
         }
     }
 }
@@ -288,15 +312,22 @@ impl ModelSessionManager {
     }
 
     fn evict_idle_locked(&self, inner: &mut SessionManagerInner, now: Instant) -> usize {
-        if self.budget.idle_unload_ms == 0 {
-            return 0;
-        }
-        let max_idle = Duration::from_millis(self.budget.idle_unload_ms);
+        let max_idle = if self.budget.idle_unload_ms == 0 {
+            None
+        } else {
+            Some(Duration::from_millis(self.budget.idle_unload_ms))
+        };
         let expired: Vec<String> = inner
             .sessions
             .iter()
             .filter(|(_, session)| {
-                session.in_flight == 0 && now.saturating_duration_since(session.last_used) >= max_idle
+                if session.in_flight != 0 {
+                    return false;
+                }
+                if !session.handle.is_healthy() {
+                    return true;
+                }
+                max_idle.is_some_and(|limit| now.saturating_duration_since(session.last_used) >= limit)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -430,7 +461,7 @@ impl ModelSessionManager {
         })
     }
 
-    /// Opens a Text Generation session synchronously (reserved for Phase 4).
+    /// Opens a Text Generation session synchronously (call from `spawn_blocking`).
     ///
     /// # Errors
     /// Returns `ModelError` if no text backend is registered or loading fails.
@@ -441,7 +472,7 @@ impl ModelSessionManager {
         format: ModelFormat,
         files: &ResolvedModelFiles,
         options: &TextSessionOptions,
-    ) -> Result<(String, u32), ModelError> {
+    ) -> Result<OpenedTextSession, ModelError> {
         let owner = normalize_owner(owner)?;
         let generation = self.generation()?;
         let backend = self.select_backend(format, ModelCapability::TextGeneration)?;
@@ -461,10 +492,14 @@ impl ModelSessionManager {
             generation,
             SessionHandle::Text(session),
         )?;
-        Ok((session_id, context_length))
+        Ok(OpenedTextSession {
+            session_id,
+            model_id: model_id.to_owned(),
+            context_length,
+        })
     }
 
-    /// Opens an Embedding session synchronously (reserved for Phase 4).
+    /// Opens an Embedding session synchronously (call from `spawn_blocking`).
     ///
     /// # Errors
     /// Returns `ModelError` if no embedding backend is registered or loading fails.
@@ -475,7 +510,7 @@ impl ModelSessionManager {
         format: ModelFormat,
         files: &ResolvedModelFiles,
         options: &EmbeddingSessionOptions,
-    ) -> Result<(String, usize), ModelError> {
+    ) -> Result<OpenedEmbeddingSession, ModelError> {
         let owner = normalize_owner(owner)?;
         let generation = self.generation()?;
         let backend = self.select_backend(format, ModelCapability::Embedding)?;
@@ -495,7 +530,11 @@ impl ModelSessionManager {
             generation,
             SessionHandle::Embedding(session),
         )?;
-        Ok((session_id, dimensions))
+        Ok(OpenedEmbeddingSession {
+            session_id,
+            model_id: model_id.to_owned(),
+            dimensions,
+        })
     }
 
     /// Acquires a tensor session for an inference or tokenizer call, registering cancellation state.
@@ -560,6 +599,155 @@ impl ModelSessionManager {
             request_id: req_id,
         };
         Ok((handle, token, guard))
+    }
+
+    /// Acquires a text generation session, registering cancellation state.
+    ///
+    /// # Errors
+    /// Returns `SessionNotFound`, `PermissionDenied`, or `CapabilityMismatch`.
+    pub fn acquire_text_session(
+        &self,
+        session_id: &str,
+        expected_owner: Option<&str>,
+        request_id: Option<String>,
+    ) -> Result<(Arc<dyn TextGenerationSession>, RequestCancellation, InFlightGuard), ModelError> {
+        let mut inner = self.lock_inner()?;
+        let session = inner.sessions.get_mut(session_id).ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::SessionNotFound,
+                format!("session not found: {session_id}"),
+            )
+        })?;
+
+        if let Some(owner) = expected_owner
+            && session.owner != owner.trim()
+        {
+            return Err(ModelError::new(
+                ModelErrorCode::PermissionDenied,
+                "session does not belong to caller",
+            ));
+        }
+
+        let SessionHandle::Text(handle) = &session.handle else {
+            return Err(ModelError::new(
+                ModelErrorCode::CapabilityMismatch,
+                "target session is not a text generation session",
+            ));
+        };
+        let handle = Arc::clone(handle);
+        let owner = session.owner.clone();
+        session.in_flight += 1;
+        session.last_used = Instant::now();
+        session.last_used_ms = now_ms();
+
+        let req_id = request_id
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let token = RequestCancellation {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            notify: Arc::new(Notify::new()),
+        };
+        inner.requests.insert(
+            req_id.clone(),
+            TrackedRequest {
+                session_id: session_id.to_owned(),
+                owner,
+                token: token.clone(),
+            },
+        );
+        drop(inner);
+
+        let guard = InFlightGuard {
+            inner: Arc::clone(&self.inner),
+            session_id: session_id.to_owned(),
+            request_id: req_id,
+        };
+        Ok((handle, token, guard))
+    }
+
+    /// Acquires an embedding session, registering cancellation state.
+    ///
+    /// # Errors
+    /// Returns `SessionNotFound`, `PermissionDenied`, or `CapabilityMismatch`.
+    pub fn acquire_embedding_session(
+        &self,
+        session_id: &str,
+        expected_owner: Option<&str>,
+        request_id: Option<String>,
+    ) -> Result<(Arc<dyn EmbeddingSession>, RequestCancellation, InFlightGuard), ModelError> {
+        let mut inner = self.lock_inner()?;
+        let session = inner.sessions.get_mut(session_id).ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::SessionNotFound,
+                format!("session not found: {session_id}"),
+            )
+        })?;
+
+        if let Some(owner) = expected_owner
+            && session.owner != owner.trim()
+        {
+            return Err(ModelError::new(
+                ModelErrorCode::PermissionDenied,
+                "session does not belong to caller",
+            ));
+        }
+
+        let SessionHandle::Embedding(handle) = &session.handle else {
+            return Err(ModelError::new(
+                ModelErrorCode::CapabilityMismatch,
+                "target session is not an embedding session",
+            ));
+        };
+        let handle = Arc::clone(handle);
+        let owner = session.owner.clone();
+        session.in_flight += 1;
+        session.last_used = Instant::now();
+        session.last_used_ms = now_ms();
+
+        let req_id = request_id
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let token = RequestCancellation {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            notify: Arc::new(Notify::new()),
+        };
+        inner.requests.insert(
+            req_id.clone(),
+            TrackedRequest {
+                session_id: session_id.to_owned(),
+                owner,
+                token: token.clone(),
+            },
+        );
+        drop(inner);
+
+        let guard = InFlightGuard {
+            inner: Arc::clone(&self.inner),
+            session_id: session_id.to_owned(),
+            request_id: req_id,
+        };
+        Ok((handle, token, guard))
+    }
+
+    /// Evicts a session if its underlying backend process is no longer healthy.
+    ///
+    /// # Errors
+    /// Returns `ModelError` if manager state lock is poisoned.
+    pub fn evict_if_unhealthy(&self, session_id: &str) -> Result<bool, ModelError> {
+        let mut inner = self.lock_inner()?;
+        let unhealthy = inner
+            .sessions
+            .get(session_id)
+            .is_some_and(|session| !session.handle.is_healthy());
+        if !unhealthy {
+            return Ok(false);
+        }
+        for tracked in inner.requests.values() {
+            if tracked.session_id == session_id {
+                tracked.token.cancel();
+            }
+        }
+        Ok(inner.sessions.remove(session_id).is_some())
     }
 
     /// Cancels an in-flight or queued request by its `request_id`.
