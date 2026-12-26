@@ -1,7 +1,7 @@
 use super::{
     error::{ModelError, ModelErrorCode},
-    metadata::TensorDType,
-    packet::TensorData,
+    metadata::{MAX_TENSOR_PACKET_BYTES, TensorDType},
+    packet::{TensorData, checked_tensor_byte_len},
 };
 
 pub const EMBEDDING_TENSOR_NAME: &str = "embeddings";
@@ -37,17 +37,22 @@ pub fn pack_embeddings_tensor(
         ));
     }
 
-    let mut bytes = Vec::with_capacity(vectors.len().saturating_mul(dims).saturating_mul(4));
+    if let Some(vector) = vectors.iter().find(|vector| vector.len() != dims) {
+        return Err(ModelError::new(
+            ModelErrorCode::InferenceFailed,
+            format!("embedding vector dimension mismatch: expected {dims}, got {}", vector.len()),
+        ));
+    }
+    let shape = vec![vectors.len(), dims];
+    let byte_len = checked_tensor_byte_len(TensorDType::F32, &shape)?;
+    if byte_len > MAX_TENSOR_PACKET_BYTES {
+        return Err(ModelError::new(
+            ModelErrorCode::PayloadTooLarge,
+            "embedding data exceeds tensor packet limit",
+        ));
+    }
+    let mut bytes = Vec::with_capacity(byte_len);
     for vector in &mut vectors {
-        if vector.len() != dims {
-            return Err(ModelError::new(
-                ModelErrorCode::InferenceFailed,
-                format!(
-                    "embedding vector dimension mismatch: expected {dims}, got {}",
-                    vector.len()
-                ),
-            ));
-        }
         if normalize {
             l2_normalize_in_place(vector);
         }
@@ -59,7 +64,7 @@ pub fn pack_embeddings_tensor(
     Ok(TensorData {
         name: EMBEDDING_TENSOR_NAME.to_owned(),
         dtype: TensorDType::F32,
-        dims: vec![vectors.len(), dims],
+        dims: shape,
         data: bytes,
     })
 }

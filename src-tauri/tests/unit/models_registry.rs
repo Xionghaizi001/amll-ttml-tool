@@ -174,6 +174,16 @@ fn registry_detects_missing_reference_relinks_and_separates_managed_removal() {
         .unwrap();
     assert_eq!(updated.name, "My Aligner");
 
+    let invalid = ModelMetaPatch {
+        name: Some("Rejected rename".into()),
+        tags: Some(vec!["x".repeat(65)]),
+    };
+    assert_eq!(
+        registry.update_meta(&ref_model.model_id, invalid).unwrap_err().code,
+        ModelErrorCode::InvalidInput
+    );
+    assert_eq!(registry.get(&ref_model.model_id).unwrap(), updated);
+
     // Delete original file -> live status becomes Missing
     fs::remove_file(&gguf_a).unwrap();
     assert_eq!(
@@ -184,6 +194,7 @@ fn registry_detects_missing_reference_relinks_and_separates_managed_removal() {
     // Relink to gguf_b -> Ready with updated GGUF metadata
     let relinked = registry.relink(&ref_model.model_id, &gguf_b).unwrap();
     assert_eq!(relinked.status, ModelStatus::Ready);
+    assert_eq!(relinked.name, updated.name);
     assert_eq!(
         relinked.gguf.as_ref().unwrap().architecture.as_deref(),
         Some("qwen2")
@@ -206,6 +217,56 @@ fn registry_detects_missing_reference_relinks_and_separates_managed_removal() {
     registry.remove(&managed.model_id).unwrap();
     assert!(!blob_dir.exists());
     assert!(gguf_b.exists());
+}
+
+#[test]
+fn nested_tokenizer_selection_is_stable_after_reloading_and_prefers_root() {
+    let app = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    fs::write(source.path().join("model.onnx"), b"graph").unwrap();
+    for folder in ["b", "a", "a/deeper"] {
+        let dir = source.path().join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Tokenizer.JSON"), b"{}").unwrap();
+    }
+    let mut registry = ModelRegistry::load_or_init(app.path().to_owned()).unwrap();
+    let model = registry.import_path(source.path(), ModelImportMode::Reference, None, None).unwrap();
+    assert!(model.capabilities.contains(&ModelCapability::Tokenizer));
+    assert!(model.capabilities.contains(&ModelCapability::Embedding));
+    let mut reloaded = ModelRegistry::load_or_init(app.path().to_owned()).unwrap();
+    let files = reloaded.resolve_files(&model.model_id).unwrap();
+    assert_eq!(files.tokenizer_path, Some(source.path().join("a/Tokenizer.JSON").canonicalize().unwrap()));
+
+    let root_tokenizer = source.path().join("tokenizer.json");
+    fs::write(&root_tokenizer, b"{}").unwrap();
+    reloaded.relink(&model.model_id, source.path()).unwrap();
+    assert_eq!(
+        reloaded.resolve_files(&model.model_id).unwrap().tokenizer_path,
+        Some(root_tokenizer.canonicalize().unwrap())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn tokenizer_resolution_rechecks_directories_and_files_after_import() {
+    use std::os::unix::fs::symlink;
+
+    let app = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let nested = source.path().join("nested");
+    let outside = app.path().join("outside");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("tokenizer.json"), b"{}").unwrap();
+    fs::write(source.path().join("model.onnx"), b"graph").unwrap();
+    let mut registry = ModelRegistry::load_or_init(app.path().to_owned()).unwrap();
+    let model = registry.import_path(source.path(), ModelImportMode::Reference, None, None).unwrap();
+    fs::rename(&nested, &outside).unwrap();
+    symlink(&outside, &nested).unwrap();
+    assert!(registry.resolve_files(&model.model_id).is_err());
+    fs::remove_file(&nested).unwrap();
+    fs::create_dir(&nested).unwrap();
+    symlink(outside.join("tokenizer.json"), nested.join("tokenizer.json")).unwrap();
+    assert!(registry.resolve_files(&model.model_id).is_err());
 }
 
 #[test]

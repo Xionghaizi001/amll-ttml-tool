@@ -112,15 +112,15 @@ pub fn validate_relative_asset_path(relative: &str) -> Result<PathBuf, ModelErro
     Ok(normalized)
 }
 
-/// Resolves a whitelisted asset under `root_dir`, rejecting symlinks, escape, and oversized files.
-///
-/// # Errors
-/// Returns `ModelError` on invalid path, missing file, symlink escape, or size limit exceeded.
-pub fn read_asset_under_root(root_dir: &Path, relative: &str) -> Result<String, ModelError> {
+/// The registry stores canonical roots. Reject a root redirected after import.
+pub(super) fn resolve_asset_under_root(root_dir: &Path, relative: &str) -> Result<PathBuf, ModelError> {
     let rel_path = validate_relative_asset_path(relative)?;
     let canonical_root = root_dir
         .canonicalize()
         .map_err(|error| io_model_error(ModelErrorCode::FileMissing, "model root unavailable", &error))?;
+    if canonical_root != root_dir {
+        return Err(ModelError::new(ModelErrorCode::InvalidModel, "model root changed"));
+    }
 
     // Check every intermediate segment for symlinks before opening.
     let mut current = canonical_root.clone();
@@ -142,13 +142,7 @@ pub fn read_asset_under_root(root_dir: &Path, relative: &str) -> Result<String, 
         }
     }
 
-    let meta = ensure_regular_file(&current)?;
-    if meta.len() > MAX_MODEL_ASSET_BYTES as u64 {
-        return Err(ModelError::new(
-            ModelErrorCode::PayloadTooLarge,
-            format!("asset exceeds {MAX_MODEL_ASSET_BYTES} byte limit"),
-        ));
-    }
+    ensure_regular_file(&current)?;
     let canonical_file = current
         .canonicalize()
         .map_err(|error| io_model_error(ModelErrorCode::InvalidModel, "asset resolve failed", &error))?;
@@ -159,6 +153,21 @@ pub fn read_asset_under_root(root_dir: &Path, relative: &str) -> Result<String, 
         ));
     }
 
+    Ok(canonical_file)
+}
+
+/// Reads a whitelisted text asset under `root_dir`.
+///
+/// # Errors
+/// Returns `ModelError` on invalid path, missing file, symlink escape, or size limit exceeded.
+pub fn read_asset_under_root(root_dir: &Path, relative: &str) -> Result<String, ModelError> {
+    let canonical_file = resolve_asset_under_root(root_dir, relative)?;
+    if ensure_regular_file(&canonical_file)?.len() > MAX_MODEL_ASSET_BYTES as u64 {
+        return Err(ModelError::new(
+            ModelErrorCode::PayloadTooLarge,
+            format!("asset exceeds {MAX_MODEL_ASSET_BYTES} byte limit"),
+        ));
+    }
     let bytes = fs::read(&canonical_file)
         .map_err(|error| io_model_error(ModelErrorCode::InvalidModel, "asset read failed", &error))?;
     String::from_utf8(bytes)

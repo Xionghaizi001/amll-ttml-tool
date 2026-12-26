@@ -855,10 +855,10 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
 
     // --- 2. ORT ONNX embedding directory model ---
     let onnx_dir = src_dir.path().join("tiny-embed-onnx");
-    fs::create_dir_all(&onnx_dir).unwrap();
+    fs::create_dir_all(onnx_dir.join("assets")).unwrap();
     fs::write(onnx_dir.join("model.onnx"), build_minimal_embedding_onnx()).unwrap();
     fs::write(
-        onnx_dir.join("tokenizer.json"),
+        onnx_dir.join("assets/tokenizer.json"),
         minimal_embed_tokenizer_json(),
     )
     .unwrap();
@@ -969,6 +969,27 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
     assert!((raw_vals[1] - 2.0).abs() < 1e-5);
     assert!((raw_vals[2] - 3.0).abs() < 1e-5);
     assert!((raw_vals[3] - 3.0).abs() < 1e-5);
+
+    // A long middle row forces two batch boundaries under the padded token budget.
+    let split = onnx_session
+        .embed(&EmbedRequest {
+            texts: vec!["alpha".into(), "beta ".repeat(4097), "gamma".into()],
+            normalize: false,
+        })
+        .unwrap();
+    assert_eq!(split.dims, vec![3, 2]);
+    let expected: Vec<_> = [2.0_f32, 2.0, 4.0, 4.0, 6.0, 6.0]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    assert_eq!(split.data, expected);
+    let oversized = onnx_session
+        .embed(&EmbedRequest {
+            texts: vec!["beta ".repeat(8193)],
+            normalize: false,
+        })
+        .unwrap_err();
+    assert_eq!(oversized.code, ModelErrorCode::ResourceLimit);
 
     // With L2 normalization, [2, 2] and [3, 3] both become [1/sqrt(2), 1/sqrt(2)]
     let norm_onnx = onnx_session

@@ -17,7 +17,7 @@ use super::{
         TensorSessionOptions, TokenizerHandle,
     },
     error::{ModelError, ModelErrorCode},
-    inference::{EmbedRequest, TokenizeOptions},
+    inference::{EmbedRequest, TokenizeResult},
     metadata::{ExecutionProvider, ModelCapability, ModelFormat, TensorDType, TensorSpec},
     packet::{TensorData, checked_tensor_byte_len},
     session_manager::RequestCancellation,
@@ -402,6 +402,7 @@ pub struct OrtTensorSession {
     inputs: Vec<TensorSpec>,
     outputs: Vec<TensorSpec>,
     tokenizer: Option<HfTokenizerHandle>,
+    embedding_output: Option<String>,
 }
 
 impl TensorSession for OrtTensorSession {
@@ -456,6 +457,18 @@ impl TensorSession for OrtTensorSession {
         let mut results = Vec::with_capacity(outputs.len());
         for (name, value) in &outputs {
             cancel.check()?;
+            if let Some(selected) = &self.embedding_output {
+                if name != selected.as_str() {
+                    continue;
+                }
+                // Dynamic dimensions are only known after ORT runs. Bound the copy as well.
+                if let ValueType::Tensor { shape, .. } = value.dtype() {
+                    let dims = extract_shape_usize(shape, name)?;
+                    if checked_tensor_byte_len(TensorDType::F32, &dims)? > MAX_EMBEDDING_BYTES {
+                        return Err(embedding_limit("ONNX embedding output exceeds 64 MiB"));
+                    }
+                }
+            }
             results.push(ort_value_to_tensor_data(name, &value)?);
         }
         drop(outputs);
@@ -611,13 +624,50 @@ fn pool_embedding_output(
     }
 }
 
+const MAX_EMBEDDING_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PADDED_TOKENS: usize = 8192;
+
+fn embedding_limit(message: &str) -> ModelError {
+    ModelError::new(ModelErrorCode::ResourceLimit, message)
+}
+
+// Bound both the final packed result and the temporary [batch, sequence, hidden]
+// tensor. A zero width is used only while probing a dynamic output with one text.
+pub(super) fn embedding_token_budget(
+    texts: &[String],
+    dimensions: usize,
+    per_token: bool,
+) -> Result<usize, ModelError> {
+    if texts.len() > 4096 {
+        return Err(embedding_limit("ONNX embedding request exceeds 4096 texts"));
+    }
+    let mut remaining = 4 * 1024 * 1024;
+    for text in texts {
+        if text.len() > 64 * 1024 || text.len() > remaining {
+            return Err(embedding_limit(
+                "ONNX embedding input exceeds 64 KiB per text or 4 MiB per request",
+            ));
+        }
+        remaining -= text.len();
+    }
+    let max_rows = MAX_EMBEDDING_BYTES / size_of::<f32>() / dimensions.max(1);
+    if texts.len() > max_rows {
+        return Err(embedding_limit("ONNX embedding result exceeds 64 MiB"));
+    }
+    Ok(if per_token {
+        MAX_PADDED_TOKENS.min(max_rows)
+    } else {
+        MAX_PADDED_TOKENS
+    })
+}
+
 pub struct OrtEmbeddingSession {
     tensor_session: OrtTensorSession,
     tokenizer: HfTokenizerHandle,
     input_ids_spec: (String, TensorDType),
     attention_mask_spec: Option<(String, TensorDType)>,
     token_type_ids_spec: Option<(String, TensorDType)>,
-    output_name: String,
+    per_token: bool,
     dimensions: usize,
 }
 
@@ -627,19 +677,42 @@ impl OrtEmbeddingSession {
         texts: &[String],
         cancel: &RequestCancellation,
     ) -> Result<Vec<Vec<f32>>, ModelError> {
-        let mut encoded = Vec::with_capacity(texts.len());
+        let budget = embedding_token_budget(texts, self.dimensions, self.per_token)?;
+        let mut vectors = Vec::with_capacity(texts.len());
+        let mut encoded = Vec::new();
         let mut max_len: usize = 1;
+        let mut remaining = 262_144;
         for text in texts {
             cancel.check()?;
-            let tokens = self
-                .tokenizer
-                .encode(text, TokenizeOptions { add_special_tokens: true })?;
-            max_len = max_len.max(tokens.ids.len());
+            let tokens = self.tokenizer.encode_for_embedding(text, budget.min(remaining))?;
+            let len = tokens.ids.len().max(1);
+            remaining -= len;
+            if encoded.len() >= budget / max_len.max(len) {
+                vectors.extend(self.compute_batch(&encoded, max_len, cancel)?);
+                encoded.clear();
+                max_len = 1;
+            }
+            max_len = max_len.max(len);
             encoded.push(tokens);
         }
+        if !encoded.is_empty() {
+            vectors.extend(self.compute_batch(&encoded, max_len, cancel)?);
+        }
+        Ok(vectors)
+    }
 
-        let batch = texts.len();
-        let total = batch.saturating_mul(max_len);
+    fn compute_batch(
+        &self,
+        encoded: &[TokenizeResult],
+        max_len: usize,
+        cancel: &RequestCancellation,
+    ) -> Result<Vec<Vec<f32>>, ModelError> {
+        cancel.check()?;
+        let batch = encoded.len();
+        let total = batch
+            .checked_mul(max_len)
+            .filter(|&n| n <= MAX_PADDED_TOKENS)
+            .ok_or_else(|| embedding_limit("ONNX padded embedding batch exceeds token budget"))?;
         let mut input_ids = vec![0_i64; total];
         let mut attention_mask = vec![0_i64; total];
 
@@ -675,16 +748,18 @@ impl OrtEmbeddingSession {
         }
 
         let outputs = self.tensor_session.run_cancellable(inputs, cancel)?;
-        let selected = outputs
-            .iter()
-            .find(|tensor| tensor.name == self.output_name)
-            .or_else(|| outputs.first())
-            .ok_or_else(|| {
-                ModelError::new(
-                    ModelErrorCode::InferenceFailed,
-                    "ONNX embedding model produced no outputs",
-                )
-            })?;
+        let selected = outputs.first().ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                "ONNX embedding model produced no outputs",
+            )
+        })?;
+        if self.dimensions != 0 && selected.dims.last() != Some(&self.dimensions) {
+            return Err(ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                "ONNX embedding width differs from session dimensions",
+            ));
+        }
 
         pool_embedding_output(selected, batch, max_len, &attention_mask)
     }
@@ -769,20 +844,25 @@ impl ModelBackend for OrtBackend {
         files: &ResolvedModelFiles,
         options: &EmbeddingSessionOptions,
     ) -> Result<Box<dyn EmbeddingSession>, ModelError> {
-        let tokenizer_path = files.tokenizer_path.as_deref().ok_or_else(|| {
-            ModelError::new(
+        if files.tokenizer_path.is_none() {
+            return Err(ModelError::new(
                 ModelErrorCode::InvalidModel,
                 "ONNX embedding model requires a companion tokenizer.json file",
-            )
-        })?;
-        let tokenizer = HfTokenizerHandle::from_file(tokenizer_path)?;
+            ));
+        }
 
         let tensor_opts = TensorSessionOptions {
             provider: options.provider,
             intra_threads: options.threads,
             inter_threads: None,
         };
-        let tensor_session = self.open_raw_tensor_session(files, &tensor_opts)?;
+        let mut tensor_session = self.open_raw_tensor_session(files, &tensor_opts)?;
+        let tokenizer = tensor_session.tokenizer.take().ok_or_else(|| {
+            ModelError::new(
+                ModelErrorCode::InvalidModel,
+                "ONNX embedding tokenizer unavailable",
+            )
+        })?;
 
         let input_ids_spec = tensor_session
             .inputs
@@ -815,7 +895,8 @@ impl ModelBackend for OrtBackend {
             .map(|spec| (spec.name.clone(), spec.dtype));
 
         let output_spec = select_embedding_output_spec(&tensor_session.outputs)?;
-        let output_name = output_spec.name.clone();
+        tensor_session.embedding_output = Some(output_spec.name.clone());
+        let per_token = output_spec.dims.len() == 3;
         let static_dims = output_spec.dims.last().copied().flatten().unwrap_or(0);
 
         let mut embedding_session = OrtEmbeddingSession {
@@ -824,7 +905,7 @@ impl ModelBackend for OrtBackend {
             input_ids_spec,
             attention_mask_spec,
             token_type_ids_spec,
-            output_name,
+            per_token,
             dimensions: static_dims,
         };
 
@@ -892,6 +973,7 @@ impl OrtBackend {
             inputs,
             outputs,
             tokenizer,
+            embedding_output: None,
         })
     }
 }

@@ -26,10 +26,21 @@ impl HfTokenizerHandle {
         })?;
         Ok(Self { tokenizer })
     }
-}
 
-impl TokenizerHandle for HfTokenizerHandle {
-    fn encode(&self, text: &str, options: TokenizeOptions) -> Result<TokenizeResult, ModelError> {
+    pub(super) fn encode_for_embedding(
+        &self,
+        text: &str,
+        budget: usize,
+    ) -> Result<TokenizeResult, ModelError> {
+        self.encode_inner(text, TokenizeOptions::default(), Some(budget))
+    }
+
+    fn encode_inner(
+        &self,
+        text: &str,
+        options: TokenizeOptions,
+        embedding_budget: Option<usize>,
+    ) -> Result<TokenizeResult, ModelError> {
         let encode_options =
             EncodeOptions::default().with_add_special_tokens(options.add_special_tokens);
         let encodings = self
@@ -50,8 +61,15 @@ impl TokenizerHandle for HfTokenizerHandle {
         })?;
 
         let raw_ids = encoding.ids();
+        // Even an empty sequence occupies one padded position in an embedding batch.
+        if embedding_budget.is_some_and(|limit| raw_ids.len().max(1) > limit) {
+            return Err(ModelError::new(
+                ModelErrorCode::ResourceLimit,
+                "ONNX embedding sequence or request exceeds token budget",
+            ));
+        }
         let mut ids = Vec::with_capacity(raw_ids.len());
-        let mut tokens = Vec::with_capacity(raw_ids.len());
+        let mut tokens = embedding_budget.is_none().then(|| Vec::with_capacity(raw_ids.len()));
         for &id in raw_ids {
             let signed = i32::try_from(id).map_err(|_| {
                 ModelError::new(
@@ -60,7 +78,9 @@ impl TokenizerHandle for HfTokenizerHandle {
                 )
             })?;
             ids.push(signed);
-            tokens.push(self.tokenizer.id_to_token(id).unwrap_or_default());
+            if let Some(tokens) = &mut tokens {
+                tokens.push(self.tokenizer.id_to_token(id).unwrap_or_default());
+            }
         }
 
         let attention_mask = encoding
@@ -70,8 +90,14 @@ impl TokenizerHandle for HfTokenizerHandle {
         Ok(TokenizeResult {
             ids,
             attention_mask,
-            tokens: Some(tokens),
+            tokens,
         })
+    }
+}
+
+impl TokenizerHandle for HfTokenizerHandle {
+    fn encode(&self, text: &str, options: TokenizeOptions) -> Result<TokenizeResult, ModelError> {
+        self.encode_inner(text, options, None)
     }
 
     fn decode(&self, ids: &[i32], skip_special_tokens: bool) -> Result<String, ModelError> {

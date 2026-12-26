@@ -148,7 +148,15 @@ struct DirScanResult {
     assets: Vec<String>,
     total_bytes: u64,
     has_external_data: bool,
-    has_tokenizer: bool,
+}
+
+/// Keep root-level tokenizers preferred, then choose by depth and POSIX path.
+pub(super) fn select_tokenizer_asset(assets: &[String]) -> Option<&str> {
+    assets
+        .iter()
+        .map(String::as_str)
+        .filter(|path| path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case("tokenizer.json")))
+        .min_by_key(|path| (path.matches('/').count(), *path))
 }
 
 fn scan_model_dir(
@@ -188,9 +196,6 @@ fn scan_model_dir(
         let file_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if file_name.ends_with(".onnx_data") || file_name.ends_with(".onnx.data") {
             acc.has_external_data = true;
-        }
-        if file_name == "tokenizer.json" {
-            acc.has_tokenizer = true;
         }
 
         let ext = path
@@ -249,7 +254,6 @@ pub fn probe_model_dir(dir: &Path) -> Result<ProbedModel, ModelError> {
         assets: Vec::new(),
         total_bytes: 0,
         has_external_data: false,
-        has_tokenizer: false,
     };
     scan_model_dir(&canonical_root, &canonical_root, 0, &mut scan)?;
     scan.assets.sort();
@@ -259,7 +263,8 @@ pub fn probe_model_dir(dir: &Path) -> Result<ProbedModel, ModelError> {
 
     if let Some(entry_path) = select_primary_weight(&mut scan.onnx_files, "model.onnx") {
         let mut capabilities = vec![ModelCapability::Tensor];
-        if scan.has_tokenizer {
+        let has_tokenizer = select_tokenizer_asset(&scan.assets).is_some();
+        if has_tokenizer {
             capabilities.push(ModelCapability::Tokenizer);
             capabilities.push(ModelCapability::Embedding);
         }
@@ -276,7 +281,7 @@ pub fn probe_model_dir(dir: &Path) -> Result<ProbedModel, ModelError> {
                 inputs: Vec::new(),
                 outputs: Vec::new(),
                 has_external_data: scan.has_external_data,
-                has_tokenizer: scan.has_tokenizer,
+                has_tokenizer,
             }),
             gguf: None,
         });

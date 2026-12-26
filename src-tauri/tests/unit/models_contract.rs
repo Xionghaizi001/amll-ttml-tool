@@ -1,12 +1,22 @@
 use super::error::ModelErrorCode;
 use super::inference::{
     TextChatMessage, TextChatRole, TextGenerateMode, TextGenerateRequest, TextResponseFormat,
+    TokenizeOptions,
 };
 use super::metadata::{ExecutionProvider, ModelCapability, ModelFormat, TensorDType};
 use super::packet::{
     TENSOR_PACKET_ALIGNMENT, TENSOR_PACKET_FIXED_HEADER_BYTES, TENSOR_PACKET_MAGIC, TensorData,
     checked_tensor_byte_len, decode_tensor_packet, encode_tensor_packet,
 };
+
+#[test]
+fn tokenizer_uses_the_same_default_for_omitted_and_empty_options() {
+    let defaults = TokenizeOptions::default();
+    assert!(defaults.add_special_tokens);
+    assert_eq!(serde_json::from_str::<TokenizeOptions>("{}").unwrap(), defaults);
+    let explicit = serde_json::from_str::<TokenizeOptions>(r#"{"addSpecialTokens":false}"#).unwrap();
+    assert!(!explicit.add_special_tokens);
+}
 
 #[test]
 fn tensor_packet_roundtrips_multiple_dtypes_and_alignments() {

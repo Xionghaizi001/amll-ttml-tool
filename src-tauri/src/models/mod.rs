@@ -36,3 +36,7 @@ mod llm_embedding_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/models_availability.rs"]
 mod availability_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/models_embedding_limits.rs"]
+mod embedding_limit_tests;

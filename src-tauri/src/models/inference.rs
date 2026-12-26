@@ -94,15 +94,18 @@ pub struct EmbedRequest {
     pub normalize: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct TokenizeOptions {
-    #[serde(default = "default_true")]
     pub add_special_tokens: bool,
 }
 
-const fn default_true() -> bool {
-    true
+impl Default for TokenizeOptions {
+    fn default() -> Self {
+        Self {
+            add_special_tokens: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

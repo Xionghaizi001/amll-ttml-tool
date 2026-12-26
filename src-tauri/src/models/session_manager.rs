@@ -174,7 +174,7 @@ impl RequestCancellation {
         Ok(())
     }
 
-    // A request runs at most one ORT graph. Registration races with cancellation.
+    // Batched requests run one ORT graph at a time. Registration races with cancellation.
     pub fn set_terminator(
         &self,
         terminate: impl FnOnce() + Send + 'static,

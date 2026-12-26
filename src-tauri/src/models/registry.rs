@@ -12,10 +12,10 @@ use super::{
     error::{ModelError, ModelErrorCode},
     fs_utils::{
         copy_dir_recursive_safe, ensure_regular_file, io_model_error, now_ms,
-        read_asset_under_root, write_json_atomic,
+        read_asset_under_root, resolve_asset_under_root, write_json_atomic,
     },
     metadata::{ModelCapability, ModelFormat, ModelImportMode, ModelRecord, ModelStatus},
-    probe::{ProbedModel, probe_model_path},
+    probe::{ProbedModel, probe_model_path, select_tokenizer_asset},
 };
 
 const REGISTRY_SCHEMA_VERSION: u32 = 1;
@@ -397,13 +397,18 @@ impl ModelRegistry {
     pub fn resolve_files(&self, model_id: &str) -> Result<ResolvedModelFiles, ModelError> {
         let entry = self.find_entry(model_id)?;
         ensure_regular_file(&entry.entry_path)?;
-        let tokenizer_path = entry
-            .record
-            .assets
-            .iter()
-            .find(|asset| asset.eq_ignore_ascii_case("tokenizer.json"))
-            .map(|asset| entry.root_dir.join(asset))
-            .filter(|path| ensure_regular_file(path).is_ok());
+        let tokenizer_path = if entry.record.format == ModelFormat::Onnx
+            && let Some(asset) = select_tokenizer_asset(&entry.record.assets)
+        {
+            match resolve_asset_under_root(&entry.root_dir, asset) {
+                Ok(path) => Some(path),
+                // Tensor-only sessions can still run without the optional tokenizer.
+                Err(error) if error.code == ModelErrorCode::FileMissing => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
 
         Ok(ResolvedModelFiles {
             entry_path: entry.entry_path.clone(),
@@ -495,18 +500,18 @@ impl ModelRegistry {
                 )
             })?;
 
-        let previous = self.entries[index].clone();
+        let mut updated = self.entries[index].record.clone();
         if let Some(raw_name) = patch.name {
-            self.entries[index].record.name =
-                normalize_name(Some(raw_name), &previous.record.name)?;
+            updated.name = normalize_name(Some(raw_name), &updated.name)?;
         }
         if let Some(raw_tags) = patch.tags {
-            self.entries[index].record.tags = normalize_tags(Some(raw_tags))?;
+            updated.tags = normalize_tags(Some(raw_tags))?;
         }
-        self.entries[index].record.updated_at_ms = now_ms();
+        updated.updated_at_ms = now_ms();
+        let previous = std::mem::replace(&mut self.entries[index].record, updated);
 
         if let Err(error) = self.persist() {
-            self.entries[index] = previous;
+            self.entries[index].record = previous;
             return Err(error);
         }
 
