@@ -184,22 +184,26 @@ fn ort_backend_runs_minimal_onnx_graph_with_packet_roundtrip_and_tokenizer() {
     assert!(record.capabilities.contains(&ModelCapability::Tensor));
     assert!(record.capabilities.contains(&ModelCapability::Tokenizer));
 
-    let manager = ModelSessionManager::new(
-        vec![Arc::new(OrtBackend::new())],
-        SessionBudget::default(),
-    );
+    let manager =
+        ModelSessionManager::new(vec![Arc::new(OrtBackend::new())], SessionBudget::default());
+    let owner = manager.create_owner().unwrap();
     let info = manager.runtime_info();
     assert!(info.available);
     assert!(info.supported_formats.contains(&ModelFormat::Onnx));
-    assert!(info.supported_capabilities.contains(&ModelCapability::Tensor));
-    assert!(info.supported_capabilities.contains(&ModelCapability::Tokenizer));
+    assert!(
+        info.supported_capabilities
+            .contains(&ModelCapability::Tensor)
+    );
+    assert!(
+        info.supported_capabilities
+            .contains(&ModelCapability::Tokenizer)
+    );
     assert!(info.providers.contains(&ExecutionProvider::Cpu));
 
     let files = registry.resolve_files(&record.model_id).unwrap();
     let opened = manager
         .open_tensor_session_blocking(
-            "plugin:audio-demo",
-            &record.model_id,
+            &manager.begin_open(&owner, &record.model_id).unwrap(),
             record.format,
             &files,
             &TensorSessionOptions {
@@ -220,9 +224,10 @@ fn ort_backend_runs_minimal_onnx_graph_with_packet_roundtrip_and_tokenizer() {
     assert_eq!(opened.outputs[0].name, "y");
 
     let (session, _cancel, _guard) = manager
-        .acquire_tensor_session(&opened.session_id, Some("plugin:audio-demo"), None)
+        .acquire_tensor_session(&opened.session_id, &owner, None)
         .unwrap();
-    let y_vals = run_add_packet_roundtrip(session.as_ref(), &[1.5, -2.0, 3.25], &[0.5, 6.25, -1.25]);
+    let y_vals =
+        run_add_packet_roundtrip(session.as_ref(), &[1.5, -2.0, 3.25], &[0.5, 6.25, -1.25]);
     assert_eq!(y_vals, vec![2.0_f32, 4.25_f32, 2.0_f32]);
 
     let tokenizer: &dyn TokenizerHandle = session.tokenizer().expect("tokenizer attached");
@@ -320,21 +325,26 @@ fn session_manager_enforces_lru_budget_owner_isolation_and_cancellation() {
     let files = dummy_files();
     let opts = TensorSessionOptions::default();
 
-    let s1 = manager
-        .open_tensor_session_blocking("plugin:a", "m1", ModelFormat::Onnx, &files, &opts)
-        .unwrap();
+    let a = manager.create_owner().unwrap();
+    let b = manager.create_owner().unwrap();
+    let c = manager.create_owner().unwrap();
+    let open = |owner, model_id| {
+        manager.open_tensor_session_blocking(
+            &manager.begin_open(owner, model_id).unwrap(),
+            ModelFormat::Onnx,
+            &files,
+            &opts,
+        )
+    };
+    let s1 = open(&a, "m1").unwrap();
     thread::sleep(Duration::from_millis(5));
-    let s2 = manager
-        .open_tensor_session_blocking("plugin:b", "m2", ModelFormat::Onnx, &files, &opts)
-        .unwrap();
+    let s2 = open(&b, "m2").unwrap();
 
     // Opening s3 evicts s1 (oldest idle session)
-    let s3 = manager
-        .open_tensor_session_blocking("plugin:a", "m3", ModelFormat::Onnx, &files, &opts)
-        .unwrap();
+    let s3 = open(&a, "m3").unwrap();
     assert_eq!(
         manager
-            .acquire_tensor_session(&s1.session_id, None, None)
+            .acquire_tensor_session(&s1.session_id, &a, None)
             .err()
             .unwrap()
             .code,
@@ -344,7 +354,7 @@ fn session_manager_enforces_lru_budget_owner_isolation_and_cancellation() {
     // Wrong owner is rejected with PermissionDenied
     assert_eq!(
         manager
-            .acquire_tensor_session(&s2.session_id, Some("plugin:a"), None)
+            .acquire_tensor_session(&s2.session_id, &a, None)
             .err()
             .unwrap()
             .code,
@@ -353,40 +363,60 @@ fn session_manager_enforces_lru_budget_owner_isolation_and_cancellation() {
 
     // Hold both s2 and s3 in-flight -> opening s4 fails with ResourceLimit
     let (_h2, tok2, g2) = manager
-        .acquire_tensor_session(&s2.session_id, Some("plugin:b"), Some("req-2".into()))
+        .acquire_tensor_session(&s2.session_id, &b, Some("req-2".into()))
         .unwrap();
     let (_h3, tok3, g3) = manager
-        .acquire_tensor_session(&s3.session_id, Some("plugin:a"), Some("req-3".into()))
+        .acquire_tensor_session(&s3.session_id, &a, Some("req-3".into()))
         .unwrap();
     assert_eq!(
-        manager
-            .open_tensor_session_blocking("plugin:c", "m4", ModelFormat::Onnx, &files, &opts)
-            .unwrap_err()
-            .code,
+        open(&c, "m4").unwrap_err().code,
         ModelErrorCode::ResourceLimit
     );
 
+    assert_eq!(
+        manager.list_sessions(&a).unwrap()[0].session_id,
+        s3.session_id
+    );
+    assert_eq!(
+        manager.close_session(&a, &s2.session_id).unwrap_err().code,
+        ModelErrorCode::PermissionDenied
+    );
+    assert!(!manager.cancel_request(&a, "req-2").unwrap());
+    let (_, same_id, _same_guard) = manager
+        .acquire_tensor_session(&s3.session_id, &a, Some("req-2".into()))
+        .unwrap();
+    assert!(manager.cancel_request(&a, "req-2").unwrap());
+    assert!(same_id.is_cancelled());
+    assert!(!tok2.is_cancelled());
+    assert!(manager.begin_open("plugin:a", "m1").is_err());
+
     // Explicit request cancellation flips only the targeted token
-    assert!(manager.cancel_request("req-2").unwrap());
+    assert!(manager.cancel_request(&b, "req-2").unwrap());
     assert!(tok2.is_cancelled());
     assert!(!tok3.is_cancelled());
 
     // Releasing plugin:a releases s3 and cancels req-3, leaving plugin:b intact
-    let released = manager.release_owner_sessions("plugin:a").unwrap();
+    let released = manager.release_owner_sessions(&a).unwrap();
     assert_eq!(released, 1);
     assert!(tok3.is_cancelled());
     drop(g2);
     drop(g3);
-    assert_eq!(manager.list_sessions().unwrap().len(), 1);
+    assert_eq!(manager.list_sessions(&b).unwrap().len(), 1);
 
     // Page-load reset clears remaining sessions
     manager.reset_all_sessions();
-    assert_eq!(manager.list_sessions().unwrap().len(), 0);
+    assert_eq!(
+        manager.list_sessions(&b).unwrap_err().code,
+        ModelErrorCode::PermissionDenied
+    );
 }
 
 #[test]
 fn capacity_is_reserved_during_load_and_until_cancelled_worker_exits() {
-    use std::sync::{Barrier, atomic::{AtomicBool, Ordering}};
+    use std::sync::{
+        Barrier,
+        atomic::{AtomicBool, Ordering},
+    };
 
     let barrier = Arc::new(Barrier::new(2));
     let loading = Arc::clone(&barrier);
@@ -403,30 +433,122 @@ fn capacity_is_reserved_during_load_and_until_cancelled_worker_exits() {
     };
     let manager = ModelSessionManager::new(
         vec![Arc::new(backend)],
-        SessionBudget { max_tensor_sessions: 1, ..SessionBudget::default() },
+        SessionBudget {
+            max_tensor_sessions: 1,
+            ..SessionBudget::default()
+        },
     );
-    let open = || manager.open_tensor_session_blocking(
-        "owner", "model", ModelFormat::Onnx, &dummy_files(), &TensorSessionOptions::default(),
-    );
+    let owner = manager.create_owner().unwrap();
+    let open = || {
+        manager.open_tensor_session_blocking(
+            &manager.begin_open(&owner, "model").unwrap(),
+            ModelFormat::Onnx,
+            &dummy_files(),
+            &TensorSessionOptions::default(),
+        )
+    };
     thread::scope(|scope| {
         let pending = scope.spawn(open);
         barrier.wait();
         let concurrent = open();
         barrier.wait();
         assert_eq!(concurrent.unwrap_err().code, ModelErrorCode::ResourceLimit);
-        assert_eq!(pending.join().unwrap().unwrap_err().code, ModelErrorCode::InvalidModel);
+        assert_eq!(
+            pending.join().unwrap().unwrap_err().code,
+            ModelErrorCode::InvalidModel
+        );
     });
 
     let id = open().unwrap().session_id;
-    let acquire = || manager.acquire_tensor_session(&id, None, Some("req".into()));
+    let acquire = || manager.acquire_tensor_session(&id, &owner, Some("req".into()));
     let (session, cancel, guard) = acquire().unwrap();
     assert_eq!(acquire().err().unwrap().code, ModelErrorCode::InvalidInput);
-    assert!(manager.cancel_request("req").unwrap());
+    assert!(manager.cancel_request(&owner, "req").unwrap());
     assert!(cancel.is_cancelled());
-    assert_eq!(manager.list_sessions().unwrap()[0].in_flight, 1);
-    assert!(manager.close_session(&id).unwrap());
+    assert_eq!(manager.list_sessions(&owner).unwrap()[0].in_flight, 1);
+    assert!(manager.close_session(&owner, &id).unwrap());
     assert_eq!(open().unwrap_err().code, ModelErrorCode::ResourceLimit);
     drop(session);
     drop(guard);
     assert!(open().is_ok());
+}
+
+#[path = "models_idle.rs"]
+mod idle_tests;
+
+#[test]
+fn pending_opens_cannot_outlive_owner_model_or_page() {
+    let manager = ModelSessionManager::new(
+        vec![Arc::new(StubBackend::default())],
+        SessionBudget::default(),
+    );
+    let owner = manager.create_owner().unwrap();
+    let other = manager.create_owner().unwrap();
+    let open = |ticket| {
+        manager.open_tensor_session_blocking(
+            ticket,
+            ModelFormat::Onnx,
+            &dummy_files(),
+            &TensorSessionOptions::default(),
+        )
+    };
+    let revoked = manager.begin_open(&owner, "m1").unwrap();
+    let stale = manager.begin_open(&other, "m2").unwrap();
+    let valid = manager.begin_open(&other, "m1").unwrap();
+    manager.release_owner_sessions(&owner).unwrap();
+    manager.release_model_sessions("m2").unwrap();
+    assert_eq!(open(&revoked).unwrap_err().code, ModelErrorCode::Cancelled);
+    assert_eq!(open(&stale).unwrap_err().code, ModelErrorCode::Cancelled);
+    assert!(manager.begin_open(&owner, "m1").is_err());
+    let opened = open(&valid).unwrap();
+    let (_, token, _guard) = manager
+        .acquire_tensor_session(&opened.session_id, &other, None)
+        .unwrap();
+    assert_eq!(manager.release_model_sessions("m1").unwrap(), 1);
+    assert!(token.is_cancelled());
+    assert_eq!(manager.list_sessions(&other).unwrap().len(), 0);
+    let reload = manager.begin_open(&other, "m1").unwrap();
+    manager.reset_all_sessions();
+    assert_eq!(open(&reload).unwrap_err().code, ModelErrorCode::Cancelled);
+}
+
+#[test]
+fn invalidation_during_backend_load_prevents_registration() {
+    use std::sync::Barrier;
+
+    let barrier = Arc::new(Barrier::new(2));
+    let loading = Arc::clone(&barrier);
+    let backend = StubBackend {
+        on_load: Some(Box::new(move || {
+            loading.wait();
+            loading.wait();
+            Ok(())
+        })),
+    };
+    let manager = ModelSessionManager::new(vec![Arc::new(backend)], SessionBudget::default());
+    for revoke_owner in [false, true] {
+        let owner = manager.create_owner().unwrap();
+        let ticket = manager.begin_open(&owner, "model").unwrap();
+        thread::scope(|scope| {
+            let pending = scope.spawn(|| {
+                manager.open_tensor_session_blocking(
+                    &ticket,
+                    ModelFormat::Onnx,
+                    &dummy_files(),
+                    &TensorSessionOptions::default(),
+                )
+            });
+            barrier.wait();
+            if revoke_owner {
+                manager.release_owner_sessions(&owner).unwrap();
+            } else {
+                manager.release_model_sessions("model").unwrap();
+            }
+            barrier.wait();
+            assert_eq!(
+                pending.join().unwrap().unwrap_err().code,
+                ModelErrorCode::Cancelled
+            );
+        });
+    }
 }

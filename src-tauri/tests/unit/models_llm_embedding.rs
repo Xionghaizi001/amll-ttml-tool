@@ -620,11 +620,11 @@ fn llama_text_session_supports_json_schema_streaming_cancel_and_crash_recovery()
         tokenizer_path: None,
     };
 
+    let owner = manager.create_owner().unwrap();
     // 1. Open session (waits through 503 warmup until healthy)
     let opened = manager
         .open_text_session_blocking(
-            "plugin:lyric-cleaner",
-            "m-qwen",
+            &manager.begin_open(&owner, "m-qwen").unwrap(),
             ModelFormat::Gguf,
             &files,
             &TextSessionOptions::default(),
@@ -634,7 +634,7 @@ fn llama_text_session_supports_json_schema_streaming_cancel_and_crash_recovery()
     assert_eq!(control.spawn_count.load(Ordering::Acquire), 1);
 
     let (session, _cancel, guard) = manager
-        .acquire_text_session(&opened.session_id, Some("plugin:lyric-cleaner"), None)
+        .acquire_text_session(&opened.session_id, &owner, None)
         .unwrap();
 
     // 2. countTokens
@@ -821,8 +821,7 @@ fn llama_text_session_supports_json_schema_streaming_cancel_and_crash_recovery()
     // Even with max_text_sessions = 1, opening a new session evicts the dead one and recovers!
     let recovered = manager
         .open_text_session_blocking(
-            "plugin:lyric-cleaner",
-            "m-qwen",
+            &manager.begin_open(&owner, "m-qwen").unwrap(),
             ModelFormat::Gguf,
             &files,
             &TextSessionOptions::default(),
@@ -832,7 +831,7 @@ fn llama_text_session_supports_json_schema_streaming_cancel_and_crash_recovery()
     assert_eq!(control.spawn_count.load(Ordering::Acquire), 2);
 
     // 8. Closing session kills the sidecar process immediately (releasing VRAM)
-    assert!(manager.close_session(&recovered.session_id).unwrap());
+    assert!(manager.close_session(&owner, &recovered.session_id).unwrap());
     assert!(control.killed.load(Ordering::Acquire));
 }
 
@@ -877,12 +876,12 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
         SessionBudget::default(),
     );
 
+    let owner = manager.create_owner().unwrap();
     // Test GGUF embedding via LlamaCppBackend (raw + L2 normalized + binary packet roundtrip)
     let gguf_files = registry.resolve_files(&gguf_record.model_id).unwrap();
     let gguf_opened = manager
         .open_embedding_session_blocking(
-            "plugin:i18n-align",
-            &gguf_record.model_id,
+            &manager.begin_open(&owner, &gguf_record.model_id).unwrap(),
             gguf_record.format,
             &gguf_files,
             &EmbeddingSessionOptions::default(),
@@ -891,7 +890,7 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
     assert_eq!(gguf_opened.dimensions, 4);
 
     let (gguf_session, _, _g1) = manager
-        .acquire_embedding_session(&gguf_opened.session_id, Some("plugin:i18n-align"), None)
+        .acquire_embedding_session(&gguf_opened.session_id, &owner, None)
         .unwrap();
     let cancel = RequestCancellation::default();
     *control.cancel_before_headers.lock().unwrap() = Some(cancel.clone());
@@ -934,8 +933,7 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
     let onnx_files = registry.resolve_files(&onnx_record.model_id).unwrap();
     let onnx_opened = manager
         .open_embedding_session_blocking(
-            "plugin:i18n-align",
-            &onnx_record.model_id,
+            &manager.begin_open(&owner, &onnx_record.model_id).unwrap(),
             onnx_record.format,
             &onnx_files,
             &EmbeddingSessionOptions {
@@ -947,7 +945,7 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
     assert_eq!(onnx_opened.dimensions, 2);
 
     let (onnx_session, _, _g2) = manager
-        .acquire_embedding_session(&onnx_opened.session_id, Some("plugin:i18n-align"), None)
+        .acquire_embedding_session(&onnx_opened.session_id, &owner, None)
         .unwrap();
 
     // "alpha" -> [2], "alpha beta" -> [2, 4] (mean = 3.0)

@@ -224,16 +224,27 @@ const LLAMA_SERVER_BIN_NAMES: &[&str] = &["llama-server.exe", "llama-server"];
 #[cfg(not(target_os = "windows"))]
 const LLAMA_SERVER_BIN_NAMES: &[&str] = &["llama-server"];
 
+fn is_server_binary(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    path.is_file()
+}
+
 fn resolve_llama_server_binary(explicit_path: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit_path
-        && path.is_file()
+        && is_server_binary(path)
     {
         return Some(path.to_path_buf());
     }
 
     if let Some(env_path) = env::var_os(LLAMA_SERVER_ENV_VAR) {
         let candidate = PathBuf::from(env_path);
-        if candidate.is_file() {
+        if is_server_binary(&candidate) {
             return Some(candidate);
         }
     }
@@ -243,7 +254,7 @@ fn resolve_llama_server_binary(explicit_path: Option<&Path>) -> Option<PathBuf> 
     {
         for name in LLAMA_SERVER_BIN_NAMES {
             let candidate = dir.join(name);
-            if candidate.is_file() {
+            if is_server_binary(&candidate) {
                 return Some(candidate);
             }
         }
@@ -253,7 +264,7 @@ fn resolve_llama_server_binary(explicit_path: Option<&Path>) -> Option<PathBuf> 
         for dir in env::split_paths(&path_var) {
             for name in LLAMA_SERVER_BIN_NAMES {
                 let candidate = dir.join(name);
-                if candidate.is_file() {
+                if is_server_binary(&candidate) {
                     return Some(candidate);
                 }
             }
@@ -1146,11 +1157,6 @@ impl LlamaCppBackend {
             startup_timeout,
         }
     }
-
-    #[must_use]
-    pub fn is_available(&self) -> bool {
-        self.spawner.is_available()
-    }
 }
 
 fn resolve_gpu_layers(provider: Option<ExecutionProvider>, explicit: Option<u32>) -> u32 {
@@ -1172,6 +1178,10 @@ impl ModelBackend for LlamaCppBackend {
         "llama.cpp"
     }
 
+    fn is_available(&self) -> bool {
+        self.spawner.is_available()
+    }
+
     fn supported_formats(&self) -> &'static [ModelFormat] {
         &[ModelFormat::Gguf]
     }
@@ -1181,13 +1191,9 @@ impl ModelBackend for LlamaCppBackend {
     }
 
     fn supported_providers(&self) -> Vec<ExecutionProvider> {
-        vec![
-            #[cfg(target_os = "macos")]
-            ExecutionProvider::CoreMl,
-            #[cfg(target_os = "windows")]
-            ExecutionProvider::Vulkan,
-            ExecutionProvider::Cpu,
-        ]
+        // The executable's build and driver support are unknown until launch.
+        // Auto can still offload layers when the server supports it.
+        vec![ExecutionProvider::Cpu]
     }
 
     fn open_text_session(

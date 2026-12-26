@@ -142,6 +142,12 @@ pub trait EmbeddingSession: Send + Sync {
 /// Pluggable inference backend abstraction (e.g. `ort` for ONNX, `llama.cpp` sidecar for GGUF).
 pub trait ModelBackend: Send + Sync {
     fn name(&self) -> &'static str;
+
+    /// Whether the backend runtime is present, independent of any specific model.
+    fn is_available(&self) -> bool {
+        true
+    }
+
     fn supported_formats(&self) -> &'static [ModelFormat];
     fn supported_capabilities(&self) -> &'static [ModelCapability];
     fn supported_providers(&self) -> Vec<ExecutionProvider>;

@@ -6,6 +6,7 @@ pub mod engine;
 pub mod error;
 pub mod fs_utils;
 pub mod gguf_probe;
+pub mod idle;
 pub mod inference;
 pub mod llama_backend;
 pub mod metadata;
@@ -31,3 +32,7 @@ mod runtime_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/models_llm_embedding.rs"]
 mod llm_embedding_tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/models_availability.rs"]
+mod availability_tests;

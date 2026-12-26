@@ -98,7 +98,13 @@ export interface HostEmbeddingSession {
 	dispose(): Promise<void>;
 }
 
+/** Host-only credential issued once per activation. Never pass it to plugin code. */
+export type ModelSessionOwner = string & {
+	readonly __modelSessionOwner: unique symbol;
+};
+
 export interface ModelRuntimePort {
+	createOwner(): Promise<ModelResult<ModelSessionOwner>>;
 	getRuntimeInfo(): Promise<ModelRuntimeInfo>;
 	listModels(filter?: ModelListFilter): Promise<ModelResult<ModelRecord[]>>;
 	getModel(modelId: string): Promise<ModelResult<ModelRecord>>;
@@ -116,19 +122,20 @@ export interface ModelRuntimePort {
 		relativePath: string,
 	): Promise<ModelResult<string>>;
 	openTensorSession(
-		owner: string,
+		owner: ModelSessionOwner,
 		modelId: string,
 		options?: TensorSessionOptions,
 	): Promise<ModelResult<HostTensorSession>>;
 	openTextSession(
-		owner: string,
+		owner: ModelSessionOwner,
 		modelId: string,
 		options?: TextSessionOptions,
 	): Promise<ModelResult<HostTextGenerationSession>>;
 	openEmbeddingSession(
-		owner: string,
+		owner: ModelSessionOwner,
 		modelId: string,
 		options?: EmbeddingSessionOptions,
 	): Promise<ModelResult<HostEmbeddingSession>>;
-	releaseOwnerSessions(owner: string): Promise<void>;
+	/** Revokes this owner, including any pending opens. Reactivation needs a new credential. */
+	releaseOwnerSessions(owner: ModelSessionOwner): Promise<void>;
 }

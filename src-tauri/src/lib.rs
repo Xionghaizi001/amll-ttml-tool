@@ -127,6 +127,7 @@ pub fn run() {
                     )))
                 });
             app.manage(model_registry);
+            models::idle::start(&app.state::<models::commands::ModelSessionManagerState>().0);
             #[cfg(target_os = "macos")]
             {
                 use tao::rwh_06::HasWindowHandle;
@@ -146,7 +147,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(models::commands::main_window_only(tauri::generate_handler![
             http_request,
             session_files::take_startup_file,
             session_files::pick_session_file,
@@ -154,6 +155,7 @@ pub fn run() {
             session_files::read_session_file_chunk,
             session_files::write_session_file,
             session_files::close_session_file,
+            models::commands::models_create_owner,
             models::commands::models_list,
             models::commands::models_get,
             models::commands::models_import_file,
@@ -176,7 +178,7 @@ pub fn run() {
             models::commands::models_generate_text,
             models::commands::models_open_embedding_session,
             models::commands::models_embed,
-        ])
+        ]))
         .run(tauri::generate_context!())
         .inspect_err(|error| log::error!("Tauri startup failed: {error}"))
         .expect("error while running tauri application");

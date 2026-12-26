@@ -36,6 +36,25 @@ const REQUEST_ID_HEADER: &str = "x-amll-request-id";
 const OWNER_HEADER: &str = "x-amll-owner";
 const TIMEOUT_MS_HEADER: &str = "x-amll-timeout-ms";
 
+// Only the main webview hosts the trusted JS runtime. Owner capabilities
+// distinguish lifetimes inside it, not untrusted scripts in the same realm.
+pub fn main_window_only<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool {
+    move |invoke| {
+        if invoke.message.command().starts_with("models_")
+            && invoke.message.webview_ref().label() != "main"
+        {
+            invoke.resolver.reject(ModelError::new(
+                ModelErrorCode::PermissionDenied,
+                "model commands require the main webview",
+            ));
+            return true;
+        }
+        handler(invoke)
+    }
+}
+
 pub struct ModelRegistryState(pub Arc<Mutex<ModelRegistry>>);
 
 pub struct ModelSessionManagerState(pub Arc<ModelSessionManager>);
@@ -212,6 +231,7 @@ pub async fn models_update_meta(
 
 #[tauri::command]
 pub async fn models_relink(
+    sessions_state: State<'_, ModelSessionManagerState>,
     window: WebviewWindow,
     state: State<'_, ModelRegistryState>,
     model_id: String,
@@ -253,9 +273,17 @@ pub async fn models_relink(
         .into_path()
         .map_err(|error| ModelError::new(ModelErrorCode::InvalidModel, error.to_string()))?;
 
-    spawn_blocking(move || lock_registry(&registry)?.relink(&model_id, &path).map(Some))
-        .await
-        .map_err(|error| map_join_error(&error))?
+    let sessions = Arc::clone(&sessions_state.0);
+    spawn_blocking(move || {
+        let mut registry = lock_registry(&registry)?;
+        let updated = registry.relink(&model_id, &path)?;
+        // Keep resolution of the new path serialized with invalidation of old loads.
+        sessions.release_model_sessions(&model_id)?;
+        drop(registry);
+        Ok(Some(updated))
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
 }
 
 #[tauri::command]
@@ -265,11 +293,15 @@ pub async fn models_remove(
     model_id: String,
 ) -> Result<(), ModelError> {
     let sessions = Arc::clone(&sessions_state.0);
-    let _ = sessions.release_model_sessions(&model_id);
     let registry = Arc::clone(&registry_state.0);
-    spawn_blocking(move || lock_registry(&registry)?.remove(&model_id))
-        .await
-        .map_err(|error| map_join_error(&error))?
+    spawn_blocking(move || {
+        let mut registry = lock_registry(&registry)?;
+        // Unload mapped weights before deleting managed files on Windows.
+        sessions.release_model_sessions(&model_id)?;
+        registry.remove(&model_id)
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
 }
 
 #[tauri::command]
@@ -286,8 +318,20 @@ pub async fn models_read_asset(
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub fn models_runtime_info(sessions_state: State<'_, ModelSessionManagerState>) -> RuntimeInfo {
-    sessions_state.0.runtime_info()
+pub fn models_create_owner(
+    sessions_state: State<'_, ModelSessionManagerState>,
+) -> Result<String, ModelError> {
+    sessions_state.0.create_owner()
+}
+
+#[tauri::command]
+pub async fn models_runtime_info(
+    sessions_state: State<'_, ModelSessionManagerState>,
+) -> Result<RuntimeInfo, ModelError> {
+    let sessions = Arc::clone(&sessions_state.0);
+    spawn_blocking(move || sessions.runtime_info())
+        .await
+        .map_err(|error| map_join_error(&error))
 }
 
 #[tauri::command]
@@ -300,6 +344,7 @@ pub async fn models_open_tensor_session(
 ) -> Result<OpenedTensorSession, ModelError> {
     let registry = Arc::clone(&registry_state.0);
     let sessions = Arc::clone(&sessions_state.0);
+    let ticket = sessions.begin_open(&owner, &model_id)?;
     let options = options.unwrap_or_default();
 
     spawn_blocking(move || {
@@ -310,7 +355,7 @@ pub async fn models_open_tensor_session(
             drop(guard);
             (record.format, files)
         };
-        sessions.open_tensor_session_blocking(&owner, &model_id, format, &files, &options)
+        sessions.open_tensor_session_blocking(&ticket, format, &files, &options)
     })
     .await
     .map_err(|error| map_join_error(&error))?
@@ -339,7 +384,12 @@ pub async fn models_run_tensor(
         })?
         .to_owned();
     let request_id = header_str(&request, REQUEST_ID_HEADER).map(str::to_owned);
-    let expected_owner = header_str(&request, OWNER_HEADER).map(str::to_owned);
+    let owner = header_str(&request, OWNER_HEADER).ok_or_else(|| {
+        ModelError::new(
+            ModelErrorCode::PermissionDenied,
+            "missing model owner header",
+        )
+    })?;
     let timeout_ms = match header_str(&request, TIMEOUT_MS_HEADER) {
         Some(raw) => Some(raw.parse::<u64>().map_err(|_| {
             ModelError::new(
@@ -350,11 +400,10 @@ pub async fn models_run_tensor(
         None => None,
     };
 
-    let (session, cancel_token, guard) = sessions_state.0.acquire_tensor_session(
-        &session_id,
-        expected_owner.as_deref(),
-        request_id,
-    )?;
+    let (session, cancel_token, guard) =
+        sessions_state
+            .0
+            .acquire_tensor_session(&session_id, owner, request_id)?;
 
     let packet_bytes = match request.body() {
         InvokeBody::Raw(bytes) => bytes,
@@ -431,19 +480,21 @@ pub async fn models_run_tensor(
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn models_cancel_request(
+    owner: &str,
     sessions_state: State<'_, ModelSessionManagerState>,
     request_id: &str,
 ) -> Result<bool, ModelError> {
-    sessions_state.0.cancel_request(request_id)
+    sessions_state.0.cancel_request(owner, request_id)
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn models_close_session(
+    owner: &str,
     sessions_state: State<'_, ModelSessionManagerState>,
     session_id: &str,
 ) -> Result<bool, ModelError> {
-    sessions_state.0.close_session(session_id)
+    sessions_state.0.close_session(owner, session_id)
 }
 
 #[tauri::command]
@@ -458,30 +509,37 @@ pub fn models_release_owner_sessions(
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn models_list_sessions(
+    owner: &str,
     sessions_state: State<'_, ModelSessionManagerState>,
 ) -> Result<Vec<ActiveSessionSummary>, ModelError> {
-    sessions_state.0.list_sessions()
+    sessions_state.0.list_sessions(owner)
 }
 
 #[tauri::command]
 pub async fn models_tokenize(
+    owner: String,
     sessions_state: State<'_, ModelSessionManagerState>,
     session_id: String,
     text: String,
     options: Option<TokenizeOptions>,
 ) -> Result<TokenizeResult, ModelError> {
-    let (session, _cancel, _guard) = sessions_state
-        .0
-        .acquire_tensor_session(&session_id, None, None)?;
+    let (session, cancel, guard) =
+        sessions_state
+            .0
+            .acquire_tensor_session(&session_id, &owner, None)?;
     let options = options.unwrap_or_default();
     spawn_blocking(move || {
+        let (_guard, session) = (guard, session);
+        cancel.check()?;
         let tokenizer = session.tokenizer().ok_or_else(|| {
             ModelError::new(
                 ModelErrorCode::CapabilityMismatch,
                 "model session does not have an attached tokenizer",
             )
         })?;
-        tokenizer.encode(&text, options)
+        let result = tokenizer.encode(&text, options);
+        cancel.check()?;
+        result
     })
     .await
     .map_err(|error| map_join_error(&error))?
@@ -489,23 +547,29 @@ pub async fn models_tokenize(
 
 #[tauri::command]
 pub async fn models_detokenize(
+    owner: String,
     sessions_state: State<'_, ModelSessionManagerState>,
     session_id: String,
     ids: Vec<i32>,
     skip_special_tokens: Option<bool>,
 ) -> Result<String, ModelError> {
-    let (session, _cancel, _guard) = sessions_state
-        .0
-        .acquire_tensor_session(&session_id, None, None)?;
+    let (session, cancel, guard) =
+        sessions_state
+            .0
+            .acquire_tensor_session(&session_id, &owner, None)?;
     let skip_special = skip_special_tokens.unwrap_or(true);
     spawn_blocking(move || {
+        let (_guard, session) = (guard, session);
+        cancel.check()?;
         let tokenizer = session.tokenizer().ok_or_else(|| {
             ModelError::new(
                 ModelErrorCode::CapabilityMismatch,
                 "model session does not have an attached tokenizer",
             )
         })?;
-        tokenizer.decode(&ids, skip_special)
+        let result = tokenizer.decode(&ids, skip_special);
+        cancel.check()?;
+        result
     })
     .await
     .map_err(|error| map_join_error(&error))?
@@ -521,6 +585,7 @@ pub async fn models_open_text_session(
 ) -> Result<OpenedTextSession, ModelError> {
     let registry = Arc::clone(&registry_state.0);
     let sessions = Arc::clone(&sessions_state.0);
+    let ticket = sessions.begin_open(&owner, &model_id)?;
     let options = options.unwrap_or_default();
 
     spawn_blocking(move || {
@@ -531,7 +596,7 @@ pub async fn models_open_text_session(
             drop(guard);
             (record.format, files)
         };
-        sessions.open_text_session_blocking(&owner, &model_id, format, &files, &options)
+        sessions.open_text_session_blocking(&ticket, format, &files, &options)
     })
     .await
     .map_err(|error| map_join_error(&error))?
@@ -542,14 +607,19 @@ pub async fn models_count_tokens(
     sessions_state: State<'_, ModelSessionManagerState>,
     session_id: String,
     text: String,
-    owner: Option<String>,
+    owner: String,
 ) -> Result<u32, ModelError> {
     let sessions = Arc::clone(&sessions_state.0);
-    let (session, _cancel, _guard) =
-        sessions.acquire_text_session(&session_id, owner.as_deref(), None)?;
-    let result = spawn_blocking(move || session.count_tokens(&text))
-        .await
-        .map_err(|error| map_join_error(&error))?;
+    let (session, cancel, guard) = sessions.acquire_text_session(&session_id, &owner, None)?;
+    let result = spawn_blocking(move || {
+        let (_guard, session) = (guard, session);
+        cancel.check()?;
+        let result = session.count_tokens(&text);
+        cancel.check()?;
+        result
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?;
     if result.is_err() {
         let _ = sessions.evict_if_unhealthy(&session_id);
     }
@@ -563,12 +633,12 @@ pub async fn models_generate_text(
     request: TextGenerateRequest,
     on_chunk: Channel<TextGenerateChunk>,
     request_id: Option<String>,
-    owner: Option<String>,
+    owner: String,
     timeout_ms: Option<u64>,
 ) -> Result<TextGenerateResult, ModelError> {
     let sessions = Arc::clone(&sessions_state.0);
     let (session, cancel_token, guard) =
-        sessions.acquire_text_session(&session_id, owner.as_deref(), request_id)?;
+        sessions.acquire_text_session(&session_id, &owner, request_id)?;
 
     let worker_cancel = cancel_token.clone();
     let generation_task = spawn_blocking(move || {
@@ -641,6 +711,7 @@ pub async fn models_open_embedding_session(
 ) -> Result<OpenedEmbeddingSession, ModelError> {
     let registry = Arc::clone(&registry_state.0);
     let sessions = Arc::clone(&sessions_state.0);
+    let ticket = sessions.begin_open(&owner, &model_id)?;
     let options = options.unwrap_or_default();
 
     spawn_blocking(move || {
@@ -651,7 +722,7 @@ pub async fn models_open_embedding_session(
             drop(guard);
             (record.format, files)
         };
-        sessions.open_embedding_session_blocking(&owner, &model_id, format, &files, &options)
+        sessions.open_embedding_session_blocking(&ticket, format, &files, &options)
     })
     .await
     .map_err(|error| map_join_error(&error))?
@@ -663,12 +734,12 @@ pub async fn models_embed(
     session_id: String,
     request: EmbedRequest,
     request_id: Option<String>,
-    owner: Option<String>,
+    owner: String,
     timeout_ms: Option<u64>,
 ) -> Result<Response, ModelError> {
     let sessions = Arc::clone(&sessions_state.0);
     let (session, cancel_token, guard) =
-        sessions.acquire_embedding_session(&session_id, owner.as_deref(), request_id)?;
+        sessions.acquire_embedding_session(&session_id, &owner, request_id)?;
 
     let worker_cancel = cancel_token.clone();
     let embed_task = spawn_blocking(move || {

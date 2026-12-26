@@ -26,6 +26,7 @@ use super::{
 
 pub struct OrtBackend {
     environment: OnceLock<Result<Environment, String>>,
+    providers: OnceLock<Vec<ExecutionProvider>>,
 }
 
 impl Default for OrtBackend {
@@ -39,6 +40,7 @@ impl OrtBackend {
     pub const fn new() -> Self {
         Self {
             environment: OnceLock::new(),
+            providers: OnceLock::new(),
         }
     }
 
@@ -716,6 +718,10 @@ impl ModelBackend for OrtBackend {
         "ort"
     }
 
+    fn is_available(&self) -> bool {
+        self.environment().is_ok()
+    }
+
     fn supported_formats(&self) -> &'static [ModelFormat] {
         &[ModelFormat::Onnx]
     }
@@ -729,9 +735,24 @@ impl ModelBackend for OrtBackend {
     }
 
     fn supported_providers(&self) -> Vec<ExecutionProvider> {
-        let mut providers = available_hardware_providers();
-        providers.push(ExecutionProvider::Cpu);
-        providers
+        let Ok(env) = self.environment() else {
+            return Vec::new();
+        };
+        // ORT's is_available only checks build flags. Test registration without
+        // allowing a failed hardware provider to silently fall back to CPU.
+        self.providers
+            .get_or_init(|| {
+                let mut providers = available_hardware_providers();
+                providers.retain(|&provider| {
+                    provider_dispatch(provider).is_some_and(|ep| {
+                        Session::builder(env)
+                            .is_ok_and(|mut builder| ep.register(&mut builder).is_ok())
+                    })
+                });
+                providers.push(ExecutionProvider::Cpu);
+                providers
+            })
+            .clone()
     }
 
     fn open_tensor_session(
