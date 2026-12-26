@@ -81,6 +81,7 @@ export interface HostTextGenerationSession {
 		request: TextGenerateRequest,
 		options?: {
 			readonly onChunk?: (chunk: TextGenerateChunk) => void;
+			readonly timeoutMs?: number;
 			readonly signal?: AbortSignal;
 		},
 	): Promise<ModelResult<TextGenerateResult>>;

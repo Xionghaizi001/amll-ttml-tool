@@ -138,6 +138,11 @@ P       ...       payload     = 各张量原始二进制数据区（每个张量
 
 ## 4. 文本生成、Embedding 与 Tokenizer 契约
 
+### 统一 JSON 推理入口
+- 应用层通过 `InferencePort.inferJson(target, request, options)` 请求 JSON。目标为已打开的本地会话 `{ source: "local", modelId }` 或宿主授权的云端连接 `{ source: "cloud", connectionId, modelId }`。本地调用失败时不会自动上传内容。
+- 本地复用文本生成会话，要求 JSON 输出，拒绝截断结果。云端由宿主配置地址、鉴权和请求体映射，通过 `NetworkService` 发起一次 POST，返回完整响应 JSON。云端无需加载权重、创建会话或维护推理进程。
+- 调用方在本地提取业务字段、验证数据并发起编辑事务。JSON 解析成功不代表符合业务结构，推理入口不会执行返回内容或直接修改文档。
+
 ### 4.1 文本生成（`text-generation`）
 - **输入（`TextGenerateRequest`）**：
   - `mode`：
