@@ -18,7 +18,13 @@ pub fn start(manager: &Arc<ModelSessionManager>) {
                 break;
             };
             // Dropping a session can wait for a native backend or child process.
-            match spawn_blocking(move || manager.evict_idle_sessions()).await {
+            match spawn_blocking(move || {
+                let evicted = manager.evict_idle_sessions();
+                manager.collect_unused_runtimes();
+                evicted
+            })
+            .await
+            {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => log::warn!("Idle model cleanup failed: {error}"),
                 Err(error) => log::warn!("Idle model cleanup worker failed: {error}"),

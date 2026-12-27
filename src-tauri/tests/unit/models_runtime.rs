@@ -164,6 +164,18 @@ fn run_add_packet_roundtrip(session: &dyn TensorSession, a: &[f32], b: &[f32]) -
 }
 
 #[test]
+fn missing_ort_does_not_load_an_ambient_runtime_or_leak_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("private-runtime");
+    let backend = OrtBackend::from_path(path.clone());
+    let error = backend.probe().unwrap_err();
+    assert!(!error.message.contains("private-runtime"));
+    assert!(!OrtBackend::is_loaded(&path));
+    assert!(!backend.is_available());
+}
+
+#[test]
+#[ignore = "requires AMLL_TEST_ORT_DYLIB pointing to ONNX Runtime 1.31+"]
 fn ort_backend_runs_minimal_onnx_graph_with_packet_roundtrip_and_tokenizer() {
     let app_dir = tempfile::tempdir().unwrap();
     let src_dir = tempfile::tempdir().unwrap();
@@ -184,8 +196,11 @@ fn ort_backend_runs_minimal_onnx_graph_with_packet_roundtrip_and_tokenizer() {
     assert!(record.capabilities.contains(&ModelCapability::Tensor));
     assert!(record.capabilities.contains(&ModelCapability::Tokenizer));
 
-    let manager =
-        ModelSessionManager::new(vec![Arc::new(OrtBackend::new())], SessionBudget::default());
+    let path = std::path::PathBuf::from(std::env::var_os("AMLL_TEST_ORT_DYLIB").unwrap());
+    let manager = ModelSessionManager::new(
+        vec![Arc::new(OrtBackend::from_path(path.clone()))],
+        SessionBudget::default(),
+    );
     let owner = manager.create_owner().unwrap();
     let info = manager.runtime_info();
     assert!(info.available);
@@ -199,6 +214,16 @@ fn ort_backend_runs_minimal_onnx_graph_with_packet_roundtrip_and_tokenizer() {
             .contains(&ModelCapability::Tokenizer)
     );
     assert!(info.providers.contains(&ExecutionProvider::Cpu));
+    assert!(OrtBackend::is_loaded(&path));
+    let other = OrtBackend::from_path(app_dir.path().join("new-version"));
+    assert!(
+        other
+            .probe()
+            .unwrap_err()
+            .message
+            .contains("restart required")
+    );
+    assert!(OrtBackend::from_path(path).probe().is_ok());
 
     let files = registry.resolve_files(&record.model_id).unwrap();
     let opened = manager

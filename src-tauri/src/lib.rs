@@ -101,7 +101,6 @@ pub fn run() {
                 .build(),
         )
         .manage(session_files::FileSessionState::default())
-        .manage(models::commands::ModelSessionManagerState::default_desktop())
         .on_page_load(|webview, payload| {
             session_files::on_page_load(webview, payload);
             models::commands::on_page_load(webview, payload);
@@ -127,6 +126,13 @@ pub fn run() {
                     )))
                 });
             app.manage(model_registry);
+            let store = models::runtime::RuntimeStore::new(
+                app.path().app_data_dir().ok().map(|dir| dir.join("model-runtimes")),
+            );
+            app.manage(models::commands::ModelSessionManagerState(std::sync::Arc::new(
+                models::session_manager::ModelSessionManager::desktop(store.clone()),
+            )));
+            app.manage(store);
             models::idle::start(&app.state::<models::commands::ModelSessionManagerState>().0);
             #[cfg(target_os = "macos")]
             {
@@ -165,6 +171,8 @@ pub fn run() {
             models::commands::models_remove,
             models::commands::models_read_asset,
             models::commands::models_runtime_info,
+            models::commands::models_runtime_status,
+            models::commands::models_manage_runtime,
             models::commands::models_open_tensor_session,
             models::commands::models_run_tensor,
             models::commands::models_cancel_request,

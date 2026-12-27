@@ -1,7 +1,6 @@
 use std::{
-    env,
     ffi::OsString,
-    io::Read,
+    io::{Read, Seek},
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -37,11 +36,9 @@ use super::{
 
 const DEFAULT_STARTUP_TIMEOUT_MS: u64 = 120_000;
 const HEALTH_POLL_INTERVAL_MS: u64 = 50;
-const MAX_STDERR_TAIL_BYTES: usize = 4 * 1024;
 const MAX_TEXT_GENERATION_TOKENS: u32 = 32_768;
 const DEFAULT_CONTEXT_LENGTH: u32 = 4096;
 const DEFAULT_GPU_LAYERS: u32 = 99;
-const LLAMA_SERVER_ENV_VAR: &str = "AMLL_LLAMA_SERVER_PATH";
 
 #[derive(Debug, Clone)]
 pub struct LlamaServerSpawnSpec {
@@ -64,6 +61,19 @@ pub trait LlamaServerProcess: Send {
 pub trait LlamaProcessSpawner: Send + Sync {
     fn is_available(&self) -> bool;
 
+    /// # Errors
+    /// Returns an error when the installed runtime cannot enumerate devices.
+    fn probe(&self) -> Result<Vec<ExecutionProvider>, ModelError> {
+        if self.is_available() {
+            Ok(vec![ExecutionProvider::Cpu])
+        } else {
+            Err(ModelError::new(
+                ModelErrorCode::UnsupportedPlatform,
+                "llama-server unavailable",
+            ))
+        }
+    }
+
     /// Spawns a `llama-server` process configured by `spec`.
     ///
     /// # Errors
@@ -74,73 +84,7 @@ pub trait LlamaProcessSpawner: Send + Sync {
 
 struct ChildLlamaProcess {
     child: Child,
-    stderr_tail: Arc<Mutex<String>>,
     exit_note: Option<String>,
-}
-
-impl ChildLlamaProcess {
-    fn spawn_from_command(mut cmd: Command) -> Result<Self, ModelError> {
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-
-        let mut child = cmd.spawn().map_err(|error| {
-            ModelError::new(
-                ModelErrorCode::UnsupportedPlatform,
-                format!("failed to spawn llama-server: {error}"),
-            )
-        })?;
-
-        let stderr_tail = Arc::new(Mutex::new(String::new()));
-        if let Some(stderr) = child.stderr.take() {
-            let tail = Arc::clone(&stderr_tail);
-            let _ = thread::Builder::new()
-                .name("llama-stderr-drain".into())
-                .spawn(move || drain_stderr(stderr, &tail));
-        }
-
-        Ok(Self {
-            child,
-            stderr_tail,
-            exit_note: None,
-        })
-    }
-
-    fn stderr_snippet(&self) -> String {
-        self.stderr_tail
-            .lock()
-            .map_or_default(|guard| guard.trim().to_owned())
-    }
-}
-
-fn drain_stderr<R: Read>(mut reader: R, tail: &Mutex<String>) {
-    let mut buf = [0_u8; 1024];
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                let text = String::from_utf8_lossy(&buf[..n]);
-                if let Ok(mut guard) = tail.lock() {
-                    guard.push_str(&text);
-                    if guard.len() > MAX_STDERR_TAIL_BYTES {
-                        let drop_bytes = guard.len() - MAX_STDERR_TAIL_BYTES;
-                        let mut cut = drop_bytes;
-                        while !guard.is_char_boundary(cut) && cut < guard.len() {
-                            cut += 1;
-                        }
-                        guard.drain(..cut);
-                    }
-                }
-            }
-        }
-    }
 }
 
 impl LlamaServerProcess for ChildLlamaProcess {
@@ -151,12 +95,8 @@ impl LlamaServerProcess for ChildLlamaProcess {
         match self.child.try_wait() {
             Ok(None) => true,
             Ok(Some(status)) => {
-                let stderr = self.stderr_snippet();
-                self.exit_note = Some(if stderr.is_empty() {
-                    format!("exited with {status}")
-                } else {
-                    format!("exited with {status}: {stderr}")
-                });
+                // Native diagnostics can include local paths and command-line secrets.
+                self.exit_note = Some(format!("exited with {status}"));
                 false
             }
             Err(error) => {
@@ -196,8 +136,6 @@ pub fn build_llama_server_args(spec: &LlamaServerSpawnSpec) -> Vec<OsString> {
         OsString::from(&spec.host),
         OsString::from("--port"),
         OsString::from(spec.port.to_string()),
-        OsString::from("--api-key"),
-        OsString::from(&spec.api_key),
     ];
 
     if let Some(ctx) = spec.context_length.filter(|&value| value > 0) {
@@ -207,6 +145,9 @@ pub fn build_llama_server_args(spec: &LlamaServerSpawnSpec) -> Vec<OsString> {
     if let Some(gpu_layers) = spec.gpu_layers {
         args.push(OsString::from("--n-gpu-layers"));
         args.push(OsString::from(gpu_layers.to_string()));
+        if gpu_layers == 0 {
+            args.extend([OsString::from("--device"), OsString::from("none")]);
+        }
     }
     if let Some(threads) = spec.threads.filter(|&value| value > 0) {
         args.push(OsString::from("--threads"));
@@ -219,11 +160,6 @@ pub fn build_llama_server_args(spec: &LlamaServerSpawnSpec) -> Vec<OsString> {
     args
 }
 
-#[cfg(target_os = "windows")]
-const LLAMA_SERVER_BIN_NAMES: &[&str] = &["llama-server.exe", "llama-server"];
-#[cfg(not(target_os = "windows"))]
-const LLAMA_SERVER_BIN_NAMES: &[&str] = &["llama-server"];
-
 fn is_server_binary(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -235,84 +171,141 @@ fn is_server_binary(path: &Path) -> bool {
     path.is_file()
 }
 
-fn resolve_llama_server_binary(explicit_path: Option<&Path>) -> Option<PathBuf> {
-    if let Some(path) = explicit_path
-        && is_server_binary(path)
-    {
-        return Some(path.to_path_buf());
-    }
-
-    if let Some(env_path) = env::var_os(LLAMA_SERVER_ENV_VAR) {
-        let candidate = PathBuf::from(env_path);
-        if is_server_binary(&candidate) {
-            return Some(candidate);
+pub(super) fn detected_providers(output: &str) -> Vec<ExecutionProvider> {
+    let mut providers = vec![ExecutionProvider::Cpu];
+    for line in output.lines() {
+        let Some((device, _)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let name = device.trim_end_matches(|c: char| c.is_ascii_digit());
+        if name == device {
+            continue;
+        }
+        let provider = match name {
+            "CUDA" => ExecutionProvider::Cuda,
+            "Vulkan" => ExecutionProvider::Vulkan,
+            _ => continue,
+        };
+        if !providers.contains(&provider) {
+            providers.push(provider);
         }
     }
-
-    if let Ok(exe) = env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        for name in LLAMA_SERVER_BIN_NAMES {
-            let candidate = dir.join(name);
-            if is_server_binary(&candidate) {
-                return Some(candidate);
-            }
-        }
-    }
-
-    if let Some(path_var) = env::var_os("PATH") {
-        for dir in env::split_paths(&path_var) {
-            for name in LLAMA_SERVER_BIN_NAMES {
-                let candidate = dir.join(name);
-                if is_server_binary(&candidate) {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-
-    None
+    providers
 }
 
-pub struct CommandLlamaSpawner {
-    explicit_binary: Option<PathBuf>,
+struct CommandLlamaSpawner {
+    binary: PathBuf,
 }
 
 impl CommandLlamaSpawner {
-    #[must_use]
-    pub const fn new(explicit_binary: Option<PathBuf>) -> Self {
-        Self { explicit_binary }
+    fn command(&self) -> Result<Command, ModelError> {
+        let directory = self
+            .binary
+            .parent()
+            .filter(|_| self.is_available())
+            .ok_or_else(|| {
+                ModelError::new(
+                    ModelErrorCode::UnsupportedPlatform,
+                    "llama-server unavailable",
+                )
+            })?;
+        let mut cmd = Command::new(&self.binary);
+        cmd.current_dir(directory)
+            .env_remove("GGML_BACKEND_PATH")
+            .env_remove("LLAMA_ARG_API_KEY_FILE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        Ok(cmd)
     }
 }
 
 impl LlamaProcessSpawner for CommandLlamaSpawner {
     fn is_available(&self) -> bool {
-        resolve_llama_server_binary(self.explicit_binary.as_deref()).is_some()
+        self.binary.is_absolute() && is_server_binary(&self.binary)
+    }
+
+    fn probe(&self) -> Result<Vec<ExecutionProvider>, ModelError> {
+        // Different llama.cpp builds print the device list to stdout or stderr.
+        let failed = |_| {
+            ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                "llama-server device probe failed",
+            )
+        };
+        let mut output = tempfile::tempfile().map_err(failed)?;
+        let mut child = self
+            .command()?
+            .arg("--list-devices")
+            .stdout(output.try_clone().map_err(failed)?)
+            .stderr(output.try_clone().map_err(failed)?)
+            .spawn()
+            .map_err(failed)?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(_)) => {
+                    return Err(ModelError::new(
+                        ModelErrorCode::InferenceFailed,
+                        "llama-server failed to initialize",
+                    ));
+                }
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
+                result => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    result.map_err(failed)?;
+                    return Err(ModelError::new(
+                        ModelErrorCode::Timeout,
+                        "llama-server device probe timed out",
+                    ));
+                }
+            }
+        }
+        output.rewind().map_err(failed)?;
+        let mut bytes = Vec::new();
+        output
+            .take(128 * 1024)
+            .read_to_end(&mut bytes)
+            .map_err(failed)?;
+        let list = String::from_utf8_lossy(&bytes);
+        if !list.contains("Available devices:") {
+            return Err(ModelError::new(
+                ModelErrorCode::InferenceFailed,
+                "llama-server returned no device list",
+            ));
+        }
+        Ok(detected_providers(&list))
     }
 
     fn spawn(
         &self,
         spec: &LlamaServerSpawnSpec,
     ) -> Result<Box<dyn LlamaServerProcess>, ModelError> {
-        let binary = resolve_llama_server_binary(self.explicit_binary.as_deref()).ok_or_else(
-            || {
+        let child = self
+            .command()?
+            .args(build_llama_server_args(spec))
+            .env("LLAMA_API_KEY", &spec.api_key)
+            .spawn()
+            .map_err(|error| {
                 ModelError::new(
                     ModelErrorCode::UnsupportedPlatform,
-                    format!(
-                        "llama-server executable not found; install llama.cpp or set {LLAMA_SERVER_ENV_VAR}"
-                    ),
+                    format!("failed to spawn llama-server: {error}"),
                 )
-            },
-        )?;
-
-        let mut cmd = Command::new(binary);
-        cmd.args(build_llama_server_args(spec));
-        cmd.env("LLAMA_API_KEY", &spec.api_key);
-        let child = ChildLlamaProcess::spawn_from_command(cmd)?;
-        Ok(Box::new(child))
+            })?;
+        Ok(Box::new(ChildLlamaProcess {
+            child,
+            exit_note: None,
+        }))
     }
 }
-
 fn allocate_loopback_port() -> Result<u16, ModelError> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|error| {
         ModelError::new(
@@ -1135,18 +1128,39 @@ pub struct LlamaCppBackend {
     startup_timeout: Duration,
 }
 
-impl Default for LlamaCppBackend {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl LlamaCppBackend {
     #[must_use]
-    pub fn new() -> Self {
-        Self {
-            spawner: Arc::new(CommandLlamaSpawner::new(None)),
-            startup_timeout: Duration::from_millis(DEFAULT_STARTUP_TIMEOUT_MS),
+    pub fn from_path(path: PathBuf) -> Self {
+        Self::with_spawner(
+            Arc::new(CommandLlamaSpawner { binary: path }),
+            Duration::from_millis(DEFAULT_STARTUP_TIMEOUT_MS),
+        )
+    }
+
+    pub(crate) fn probe(&self) -> Result<Vec<ExecutionProvider>, ModelError> {
+        self.spawner.probe()
+    }
+
+    fn start(&self, mut spec: LlamaServerSpawnSpec) -> Result<ManagedLlamaSidecar, ModelError> {
+        let launch = |spec: &LlamaServerSpawnSpec| {
+            ManagedLlamaSidecar::start(self.spawner.as_ref(), spec, self.startup_timeout)
+        };
+        match launch(&spec) {
+            Err(error)
+                if spec.gpu_layers.is_some_and(|layers| layers > 0)
+                    && matches!(
+                        error.code,
+                        ModelErrorCode::InvalidModel
+                            | ModelErrorCode::InferenceFailed
+                            | ModelErrorCode::Timeout
+                    ) =>
+            {
+                spec.gpu_layers = Some(0);
+                spec.port = allocate_loopback_port()?;
+                spec.api_key = generate_api_key();
+                launch(&spec)
+            }
+            result => result,
         }
     }
 
@@ -1160,16 +1174,10 @@ impl LlamaCppBackend {
 }
 
 fn resolve_gpu_layers(provider: Option<ExecutionProvider>, explicit: Option<u32>) -> u32 {
-    if let Some(layers) = explicit {
-        return layers;
-    }
-    match provider.unwrap_or(ExecutionProvider::Auto) {
-        ExecutionProvider::Cpu => 0,
-        ExecutionProvider::Auto
-        | ExecutionProvider::Cuda
-        | ExecutionProvider::Vulkan
-        | ExecutionProvider::CoreMl
-        | ExecutionProvider::DirectMl => DEFAULT_GPU_LAYERS,
+    if provider == Some(ExecutionProvider::Cpu) {
+        0
+    } else {
+        explicit.unwrap_or(DEFAULT_GPU_LAYERS)
     }
 }
 
@@ -1179,7 +1187,7 @@ impl ModelBackend for LlamaCppBackend {
     }
 
     fn is_available(&self) -> bool {
-        self.spawner.is_available()
+        self.probe().is_ok()
     }
 
     fn supported_formats(&self) -> &'static [ModelFormat] {
@@ -1191,9 +1199,7 @@ impl ModelBackend for LlamaCppBackend {
     }
 
     fn supported_providers(&self) -> Vec<ExecutionProvider> {
-        // The executable's build and driver support are unknown until launch.
-        // Auto can still offload layers when the server supports it.
-        vec![ExecutionProvider::Cpu]
+        self.probe().unwrap_or_default()
     }
 
     fn open_text_session(
@@ -1221,8 +1227,7 @@ impl ModelBackend for LlamaCppBackend {
             embedding: false,
         };
 
-        let sidecar =
-            ManagedLlamaSidecar::start(self.spawner.as_ref(), &spec, self.startup_timeout)?;
+        let sidecar = self.start(spec)?;
         Ok(Box::new(LlamaTextSession {
             sidecar,
             context_length,
@@ -1251,8 +1256,7 @@ impl ModelBackend for LlamaCppBackend {
             embedding: true,
         };
 
-        let sidecar =
-            ManagedLlamaSidecar::start(self.spawner.as_ref(), &spec, self.startup_timeout)?;
+        let sidecar = self.start(spec)?;
 
         let mut session = LlamaEmbeddingSession {
             sidecar,

@@ -585,8 +585,6 @@ fn llama_server_cli_args_cover_text_and_embedding_flags() {
             "127.0.0.1",
             "--port",
             "41234",
-            "--api-key",
-            "secret-token",
             "--ctx-size",
             "8192",
             "--n-gpu-layers",
@@ -836,12 +834,10 @@ fn llama_text_session_supports_json_schema_streaming_cancel_and_crash_recovery()
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization() {
+fn llama_embedding_session_with_l2_normalization() {
     let app_dir = tempfile::tempdir().unwrap();
     let src_dir = tempfile::tempdir().unwrap();
 
-    // --- 1. llama.cpp GGUF embedding session ---
     let gguf_path = src_dir.path().join("bge-m3.gguf");
     fs::write(&gguf_path, build_synthetic_gguf("bert", 512, 4)).unwrap();
 
@@ -853,28 +849,11 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
         Duration::from_secs(5),
     ));
 
-    // --- 2. ORT ONNX embedding directory model ---
-    let onnx_dir = src_dir.path().join("tiny-embed-onnx");
-    fs::create_dir_all(onnx_dir.join("assets")).unwrap();
-    fs::write(onnx_dir.join("model.onnx"), build_minimal_embedding_onnx()).unwrap();
-    fs::write(
-        onnx_dir.join("assets/tokenizer.json"),
-        minimal_embed_tokenizer_json(),
-    )
-    .unwrap();
-
     let mut registry = ModelRegistry::load_or_init(app_dir.path().to_path_buf()).unwrap();
     let gguf_record = registry
         .import_path(&gguf_path, ModelImportMode::Reference, None, None)
         .unwrap();
-    let onnx_record = registry
-        .import_path(&onnx_dir, ModelImportMode::Reference, None, None)
-        .unwrap();
-
-    let manager = ModelSessionManager::new(
-        vec![Arc::new(OrtBackend::new()), llama_backend],
-        SessionBudget::default(),
-    );
+    let manager = ModelSessionManager::new(vec![llama_backend], SessionBudget::default());
 
     let owner = manager.create_owner().unwrap();
     // Test GGUF embedding via LlamaCppBackend (raw + L2 normalized + binary packet roundtrip)
@@ -928,8 +907,32 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
     assert!((floats[0] - 0.6).abs() < 1e-5);
     assert!((floats[1] - 0.8).abs() < 1e-5);
     assert!((floats[2]).abs() < 1e-5);
+}
 
-    // Test ONNX embedding via OrtBackend (masked mean pooling + L2 normalization)
+#[test]
+#[ignore = "requires AMLL_TEST_ORT_DYLIB pointing to ONNX Runtime 1.31+"]
+#[allow(clippy::too_many_lines)]
+fn ort_embedding_session_with_l2_normalization() {
+    let app_dir = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+    let onnx_dir = src_dir.path().join("tiny-embed-onnx");
+    fs::create_dir_all(onnx_dir.join("assets")).unwrap();
+    fs::write(onnx_dir.join("model.onnx"), build_minimal_embedding_onnx()).unwrap();
+    fs::write(
+        onnx_dir.join("assets/tokenizer.json"),
+        minimal_embed_tokenizer_json(),
+    )
+    .unwrap();
+    let mut registry = ModelRegistry::load_or_init(app_dir.path().to_path_buf()).unwrap();
+    let onnx_record = registry
+        .import_path(&onnx_dir, ModelImportMode::Reference, None, None)
+        .unwrap();
+    let path = std::env::var_os("AMLL_TEST_ORT_DYLIB").unwrap();
+    let manager = ModelSessionManager::new(
+        vec![Arc::new(OrtBackend::from_path(path.into()))],
+        SessionBudget::default(),
+    );
+    let owner = manager.create_owner().unwrap();
     let onnx_files = registry.resolve_files(&onnx_record.model_id).unwrap();
     let onnx_opened = manager
         .open_embedding_session_blocking(
@@ -937,7 +940,8 @@ fn unified_embedding_sessions_work_for_both_llama_and_ort_with_l2_normalization(
             onnx_record.format,
             &onnx_files,
             &EmbeddingSessionOptions {
-                provider: Some(ExecutionProvider::Cpu),
+                // ORT has no Vulkan adapter. The CPU fallback must still run.
+                provider: Some(ExecutionProvider::Vulkan),
                 threads: Some(1),
             },
         )

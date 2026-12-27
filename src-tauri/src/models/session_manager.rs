@@ -21,6 +21,7 @@ use super::{
         DEFAULT_IDLE_UNLOAD_MS, DEFAULT_MAX_TENSOR_SESSIONS, DEFAULT_MAX_TEXT_SESSIONS,
         ExecutionProvider, ModelCapability, ModelFormat, RuntimeInfo, TensorSpec,
     },
+    runtime::{Runtime, RuntimeStore},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +115,7 @@ impl SessionHandle {
 
 // Held from before backend loading through the last running worker, even after close.
 struct SessionSlot {
+    _lease: Option<std::fs::File>,
     kind: SessionKind,
 }
 
@@ -239,6 +241,7 @@ impl SessionManagerInner {
 }
 
 pub struct ModelSessionManager {
+    store: Option<RuntimeStore>,
     budget: SessionBudget,
     backends: Vec<Arc<dyn ModelBackend>>,
     inner: Arc<Mutex<SessionManagerInner>>,
@@ -276,6 +279,7 @@ impl ModelSessionManager {
     pub fn new(backends: Vec<Arc<dyn ModelBackend>>, budget: SessionBudget) -> Self {
         Self {
             budget,
+            store: None,
             backends,
             inner: Arc::new(Mutex::new(SessionManagerInner {
                 owners: HashSet::new(),
@@ -284,6 +288,13 @@ impl ModelSessionManager {
                 sessions: HashMap::new(),
                 requests: HashMap::new(),
             })),
+        }
+    }
+
+    pub(crate) fn desktop(store: RuntimeStore) -> Self {
+        Self {
+            store: Some(store),
+            ..Self::new(Vec::new(), SessionBudget::default())
         }
     }
 
@@ -310,6 +321,19 @@ impl ModelSessionManager {
         let mut supported_capabilities = Vec::new();
         let mut providers = Vec::new();
 
+        if let Some(store) = &self.store {
+            for format in [ModelFormat::Onnx, ModelFormat::Gguf] {
+                if let Ok(loaded) = store.resolve(Runtime::for_format(format)) {
+                    supported_formats.push(format);
+                    for &capability in loaded.backend.supported_capabilities() {
+                        push_unique(&mut supported_capabilities, capability);
+                    }
+                    for provider in loaded.providers {
+                        push_unique(&mut providers, provider);
+                    }
+                }
+            }
+        }
         for backend in self
             .backends
             .iter()
@@ -341,18 +365,32 @@ impl ModelSessionManager {
     ///
     /// # Errors
     /// Returns `CapabilityMismatch` or `UnsupportedPlatform` if no backend matches.
-    pub fn select_backend(
+    pub(crate) fn select_backend(
         &self,
         format: ModelFormat,
         capability: ModelCapability,
-    ) -> Result<Arc<dyn ModelBackend>, ModelError> {
+    ) -> Result<(Arc<dyn ModelBackend>, Option<std::fs::File>), ModelError> {
+        if let Some(store) = &self.store {
+            let loaded = store.resolve(Runtime::for_format(format))?;
+            if !loaded
+                .backend
+                .supported_capabilities()
+                .contains(&capability)
+            {
+                return Err(ModelError::new(
+                    ModelErrorCode::CapabilityMismatch,
+                    "unsupported runtime capability",
+                ));
+            }
+            return Ok((loaded.backend, Some(loaded.lease)));
+        }
         let mut unavailable = self.backends.is_empty();
         for backend in &self.backends {
             if backend.supported_formats().contains(&format)
                 && backend.supported_capabilities().contains(&capability)
             {
                 if backend.is_available() {
-                    return Ok(Arc::clone(backend));
+                    return Ok((Arc::clone(backend), None));
                 }
                 unavailable = true;
             }
@@ -367,6 +405,12 @@ impl ModelSessionManager {
             ModelErrorCode::CapabilityMismatch,
             format!("no backend supports format {format:?} with capability {capability:?}"),
         ))
+    }
+
+    pub(super) fn collect_unused_runtimes(&self) {
+        if let Some(store) = &self.store {
+            store.collect_unused();
+        }
     }
 
     pub const fn idle_unload_ms(&self) -> u64 {
@@ -426,6 +470,7 @@ impl ModelSessionManager {
         &self,
         ticket: &OpenTicket,
         kind: SessionKind,
+        lease: Option<std::fs::File>,
     ) -> Result<Arc<SessionSlot>, ModelError> {
         let mut inner = self.lock_inner()?;
         inner.check_ticket(ticket)?;
@@ -448,7 +493,10 @@ impl ModelSessionManager {
                 .filter(|slot| slot.kind == kind)
                 .count();
             if count < limit {
-                let slot = Arc::new(SessionSlot { kind });
+                let slot = Arc::new(SessionSlot {
+                    kind,
+                    _lease: lease,
+                });
                 inner.slots.push(Arc::downgrade(&slot));
                 return Ok(slot);
             }
@@ -513,9 +561,9 @@ impl ModelSessionManager {
         files: &ResolvedModelFiles,
         options: &TensorSessionOptions,
     ) -> Result<OpenedTensorSession, ModelError> {
-        let backend = self.select_backend(format, ModelCapability::Tensor)?;
+        let (backend, lease) = self.select_backend(format, ModelCapability::Tensor)?;
 
-        let slot = self.reserve_slot(ticket, SessionKind::Tensor)?;
+        let slot = self.reserve_slot(ticket, SessionKind::Tensor, lease)?;
 
         let session: Arc<dyn TensorSession> =
             Arc::from(backend.open_tensor_session(files, options)?);
@@ -545,9 +593,9 @@ impl ModelSessionManager {
         files: &ResolvedModelFiles,
         options: &TextSessionOptions,
     ) -> Result<OpenedTextSession, ModelError> {
-        let backend = self.select_backend(format, ModelCapability::TextGeneration)?;
+        let (backend, lease) = self.select_backend(format, ModelCapability::TextGeneration)?;
 
-        let slot = self.reserve_slot(ticket, SessionKind::TextGeneration)?;
+        let slot = self.reserve_slot(ticket, SessionKind::TextGeneration, lease)?;
 
         let session: Arc<dyn TextGenerationSession> =
             Arc::from(backend.open_text_session(files, options)?);
@@ -572,9 +620,9 @@ impl ModelSessionManager {
         files: &ResolvedModelFiles,
         options: &EmbeddingSessionOptions,
     ) -> Result<OpenedEmbeddingSession, ModelError> {
-        let backend = self.select_backend(format, ModelCapability::Embedding)?;
+        let (backend, lease) = self.select_backend(format, ModelCapability::Embedding)?;
 
-        let slot = self.reserve_slot(ticket, SessionKind::Embedding)?;
+        let slot = self.reserve_slot(ticket, SessionKind::Embedding, lease)?;
 
         let session: Arc<dyn EmbeddingSession> =
             Arc::from(backend.open_embedding_session(files, options)?);

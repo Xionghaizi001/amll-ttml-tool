@@ -1,5 +1,6 @@
 use std::{
     borrow::Cow,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -24,39 +25,108 @@ use super::{
     tokenizer_adapter::HfTokenizerHandle,
 };
 
-pub struct OrtBackend {
-    environment: OnceLock<Result<Environment, String>>,
-    providers: OnceLock<Vec<ExecutionProvider>>,
-}
+// ort caches the first library and allows only one environment per process.
+// Serialize the first load, including any dependencies that stay resident.
+static LOADED_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+static ENVIRONMENT: OnceLock<Result<Environment, ModelError>> = OnceLock::new();
+static PROVIDERS: OnceLock<Vec<ExecutionProvider>> = OnceLock::new();
 
-impl Default for OrtBackend {
-    fn default() -> Self {
-        Self::new()
-    }
+pub struct OrtBackend {
+    path: PathBuf,
 }
 
 impl OrtBackend {
+    pub const RESTART: &str = "ONNX Runtime restart required";
+    pub const INCOMPATIBLE: &str = "incompatible ONNX Runtime version";
+
     #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            environment: OnceLock::new(),
-            providers: OnceLock::new(),
-        }
+    pub(crate) const fn from_path(path: PathBuf) -> Self {
+        Self { path }
     }
 
-    fn environment(&self) -> Result<&Environment, ModelError> {
-        let result = self.environment.get_or_init(|| {
-            ort::init()
-                .with_name("amll-ttml-tool")
-                .build()
-                .map_err(|error| error.to_string())
-        });
-        result.as_ref().map_err(|message| {
+    pub(crate) fn is_loaded(path: &Path) -> bool {
+        LOADED_PATH.lock().is_ok_and(|p| p.as_deref() == Some(path))
+    }
+
+    fn environment(&self) -> Result<&'static Environment, ModelError> {
+        let failed = || {
             ModelError::new(
                 ModelErrorCode::UnsupportedPlatform,
-                format!("ONNX Runtime initialization failed: {message}"),
+                "ONNX Runtime initialization failed",
             )
-        })
+        };
+        if !self.path.is_absolute() {
+            return Err(failed());
+        }
+        let mut loaded = LOADED_PATH.lock().map_err(|_| failed())?;
+        if loaded.as_ref().is_some_and(|path| path != &self.path) {
+            return Err(ModelError::new(
+                ModelErrorCode::UnsupportedPlatform,
+                Self::RESTART,
+            ));
+        }
+        if let Some(result) = ENVIRONMENT.get() {
+            return result.as_ref().map_err(Clone::clone);
+        }
+        // The host rejects unsigned siblings before calling this backend.
+        #[cfg(windows)]
+        if loaded.is_none() {
+            // A clean Windows installation need not have the MSVC redistributable.
+            // Load signed app-local dependencies in import order without changing PATH.
+            for name in [
+                "vcruntime140.dll",
+                "vcruntime140_1.dll",
+                "msvcp140.dll",
+                "msvcp140_1.dll",
+                "DirectML.dll",
+            ] {
+                let library = self.path.with_file_name(name);
+                if library.is_file() && ort::util::preload_dylib(library).is_ok() {
+                    *loaded = Some(self.path.clone());
+                }
+            }
+        }
+        let builder = ort::init_from(&self.path).map_err(|error| match error {
+            ort::LoadDynamicError::BadVersion { .. } => {
+                ModelError::new(ModelErrorCode::UnsupportedPlatform, Self::INCOMPATIBLE)
+            }
+            _ => failed(),
+        })?;
+        *loaded = Some(self.path.clone());
+        let result = ENVIRONMENT.get_or_init(|| {
+            if let Some(dir) = self.path.parent() {
+                for name in ep::cuda::CUDA_DYLIBS.iter().chain(ep::cuda::CUDNN_DYLIBS) {
+                    let library = dir.join(name);
+                    if library.is_file() {
+                        let _ = ort::util::preload_dylib(library);
+                    }
+                }
+            }
+            builder
+                .with_name("amll-ttml-tool")
+                .build()
+                .map_err(|_| failed())
+        });
+        drop(loaded);
+        result.as_ref().map_err(Clone::clone)
+    }
+
+    pub(crate) fn probe(&self) -> Result<Vec<ExecutionProvider>, ModelError> {
+        let env = self.environment()?;
+        // ORT's is_available only checks build flags. Require registration.
+        Ok(PROVIDERS
+            .get_or_init(|| {
+                let mut providers = available_hardware_providers();
+                providers.retain(|&provider| {
+                    provider_dispatch(provider).is_some_and(|ep| {
+                        Session::builder(env)
+                            .is_ok_and(|mut builder| ep.register(&mut builder).is_ok())
+                    })
+                });
+                providers.push(ExecutionProvider::Cpu);
+                providers
+            })
+            .clone())
     }
 }
 
@@ -82,7 +152,13 @@ fn outlet_to_tensor_spec(outlet: &Outlet) -> Option<TensorSpec> {
     let dtype = map_ort_dtype(*ty).ok()?;
     let dims = shape
         .iter()
-        .map(|&dim| if dim < 0 { None } else { usize::try_from(dim).ok() })
+        .map(|&dim| {
+            if dim < 0 {
+                None
+            } else {
+                usize::try_from(dim).ok()
+            }
+        })
         .collect();
     Some(TensorSpec {
         name: outlet.name().to_owned(),
@@ -93,7 +169,6 @@ fn outlet_to_tensor_spec(outlet: &Outlet) -> Option<TensorSpec> {
 
 fn available_hardware_providers() -> Vec<ExecutionProvider> {
     let mut providers = Vec::new();
-    #[cfg(feature = "ort-cuda")]
     if ep::CUDA::is_available().unwrap_or(false) {
         providers.push(ExecutionProvider::Cuda);
     }
@@ -131,42 +206,9 @@ fn provider_dispatch(provider: ExecutionProvider) -> Option<ExecutionProviderDis
                 None
             }
         }
-        ExecutionProvider::Cuda => {
-            #[cfg(feature = "ort-cuda")]
-            {
-                Some(ep::CUDA::default().build())
-            }
-            #[cfg(not(feature = "ort-cuda"))]
-            {
-                None
-            }
-        }
+        ExecutionProvider::Cuda => Some(ep::CUDA::default().build()),
         ExecutionProvider::Auto | ExecutionProvider::Vulkan => None,
     }
-}
-
-fn build_ep_chain(requested: Option<ExecutionProvider>) -> Vec<ExecutionProviderDispatch> {
-    let mut chain = Vec::new();
-    match requested.unwrap_or(ExecutionProvider::Auto) {
-        ExecutionProvider::Auto => {
-            for provider in available_hardware_providers() {
-                if let Some(dispatch) = provider_dispatch(provider) {
-                    chain.push(dispatch);
-                }
-            }
-            chain.push(ep::CPU::default().build());
-        }
-        ExecutionProvider::Cpu => {
-            chain.push(ep::CPU::default().build());
-        }
-        specific => {
-            if let Some(dispatch) = provider_dispatch(specific) {
-                chain.push(dispatch);
-            }
-            chain.push(ep::CPU::default().build());
-        }
-    }
-    chain
 }
 
 fn commit_ort_session(
@@ -445,7 +487,8 @@ impl TensorSession for OrtTensorSession {
         cancel.set_terminator(move || {
             let _ = active.terminate();
         })?;
-        let outputs = session.run_with_options(SessionInputs::<0>::ValueMap(named_inputs), &options);
+        let outputs =
+            session.run_with_options(SessionInputs::<0>::ValueMap(named_inputs), &options);
         cancel.check()?;
         let outputs = outputs.map_err(|error| {
             ModelError::new(
@@ -588,7 +631,9 @@ fn pool_embedding_output(
             }
             Ok(vectors)
         }
-        [out_batch, out_seq, hidden] if *out_batch == batch && *out_seq == seq_len && *hidden > 0 => {
+        [out_batch, out_seq, hidden]
+            if *out_batch == batch && *out_seq == seq_len && *hidden > 0 =>
+        {
             let mut vectors = Vec::with_capacity(batch);
             for b in 0..batch {
                 let mut acc = vec![0.0_f32; *hidden];
@@ -684,7 +729,9 @@ impl OrtEmbeddingSession {
         let mut remaining = 262_144;
         for text in texts {
             cancel.check()?;
-            let tokens = self.tokenizer.encode_for_embedding(text, budget.min(remaining))?;
+            let tokens = self
+                .tokenizer
+                .encode_for_embedding(text, budget.min(remaining))?;
             let len = tokens.ids.len().max(1);
             remaining -= len;
             if encoded.len() >= budget / max_len.max(len) {
@@ -744,7 +791,9 @@ impl OrtEmbeddingSession {
         }
         if let Some((name, dtype)) = &self.token_type_ids_spec {
             let zeros = vec![0_i64; total];
-            inputs.push(build_int_input_tensor(name, *dtype, batch, max_len, &zeros)?);
+            inputs.push(build_int_input_tensor(
+                name, *dtype, batch, max_len, &zeros,
+            )?);
         }
 
         let outputs = self.tensor_session.run_cancellable(inputs, cancel)?;
@@ -810,24 +859,7 @@ impl ModelBackend for OrtBackend {
     }
 
     fn supported_providers(&self) -> Vec<ExecutionProvider> {
-        let Ok(env) = self.environment() else {
-            return Vec::new();
-        };
-        // ORT's is_available only checks build flags. Test registration without
-        // allowing a failed hardware provider to silently fall back to CPU.
-        self.providers
-            .get_or_init(|| {
-                let mut providers = available_hardware_providers();
-                providers.retain(|&provider| {
-                    provider_dispatch(provider).is_some_and(|ep| {
-                        Session::builder(env)
-                            .is_ok_and(|mut builder| ep.register(&mut builder).is_ok())
-                    })
-                });
-                providers.push(ExecutionProvider::Cpu);
-                providers
-            })
-            .clone()
+        self.probe().unwrap_or_default()
     }
 
     fn open_tensor_session(
@@ -910,10 +942,8 @@ impl ModelBackend for OrtBackend {
         };
 
         if embedding_session.dimensions == 0 {
-            let probed = embedding_session.compute_vectors(
-                &[String::from(" ")],
-                &RequestCancellation::default(),
-            )?;
+            let probed = embedding_session
+                .compute_vectors(&[String::from(" ")], &RequestCancellation::default())?;
             embedding_session.dimensions = probed.first().map_or(0, Vec::len);
         }
 
@@ -928,7 +958,17 @@ impl OrtBackend {
         options: &TensorSessionOptions,
     ) -> Result<OrtTensorSession, ModelError> {
         let env = self.environment()?;
-        let preferred = build_ep_chain(options.provider);
+        let requested = options.provider.unwrap_or(ExecutionProvider::Auto);
+        let preferred = self
+            .probe()?
+            .into_iter()
+            .filter(|&provider| {
+                requested == ExecutionProvider::Auto
+                    || requested == provider
+                    || provider == ExecutionProvider::Cpu
+            })
+            .filter_map(provider_dispatch)
+            .collect();
         let session = match commit_ort_session(env, files, options, preferred) {
             Ok(session) => session,
             Err(first_error) => {

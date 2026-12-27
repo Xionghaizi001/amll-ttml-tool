@@ -14,6 +14,7 @@ pub mod ort_backend;
 pub mod packet;
 pub mod probe;
 pub mod registry;
+pub mod runtime;
 pub mod session_manager;
 pub mod tokenizer_adapter;
 

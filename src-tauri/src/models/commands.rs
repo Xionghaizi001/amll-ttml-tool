@@ -20,14 +20,13 @@ use super::{
         EmbedRequest, TextGenerateChunk, TextGenerateRequest, TextGenerateResult, TokenizeOptions,
         TokenizeResult,
     },
-    llama_backend::LlamaCppBackend,
     metadata::{ModelImportMode, ModelRecord, RuntimeInfo},
-    ort_backend::OrtBackend,
     packet::{decode_tensor_packet, encode_tensor_packet},
     registry::{ModelListFilter, ModelMetaPatch, ModelRegistry},
+    runtime::{Runtime, RuntimeStatus, RuntimeStore},
     session_manager::{
         ActiveSessionSummary, ModelSessionManager, OpenedEmbeddingSession, OpenedTensorSession,
-        OpenedTextSession, SessionBudget,
+        OpenedTextSession,
     },
 };
 
@@ -59,17 +58,83 @@ pub struct ModelRegistryState(pub Arc<Mutex<ModelRegistry>>);
 
 pub struct ModelSessionManagerState(pub Arc<ModelSessionManager>);
 
-impl ModelSessionManagerState {
-    #[must_use]
-    pub fn default_desktop() -> Self {
-        Self(Arc::new(ModelSessionManager::new(
-            vec![
-                Arc::new(OrtBackend::new()),
-                Arc::new(LlamaCppBackend::new()),
-            ],
-            SessionBudget::default(),
-        )))
-    }
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuntimeAction {
+    Install,
+    Import,
+    Rollback,
+    Uninstall,
+}
+
+#[tauri::command]
+pub async fn models_runtime_status(
+    store: State<'_, RuntimeStore>,
+) -> Result<Vec<RuntimeStatus>, ModelError> {
+    let store = store.inner().clone();
+    spawn_blocking(move || {
+        [Runtime::Ort, Runtime::Llama]
+            .map(|kind| store.status(kind))
+            .into_iter()
+            .collect()
+    })
+    .await
+    .map_err(|error| map_join_error(&error))
+}
+
+#[tauri::command]
+pub async fn models_manage_runtime(
+    window: WebviewWindow,
+    store: State<'_, RuntimeStore>,
+    runtime: Runtime,
+    action: RuntimeAction,
+) -> Result<Option<RuntimeStatus>, ModelError> {
+    let store = store.inner().clone();
+    spawn_blocking(move || {
+        let name = runtime.name();
+        let prompt = match action {
+            RuntimeAction::Install => "Install or upgrade",
+            RuntimeAction::Import => "Import",
+            RuntimeAction::Rollback => "Roll back",
+            RuntimeAction::Uninstall => "Uninstall",
+        };
+        if !window
+            .dialog()
+            .message(format!("{prompt} {name} runtime?"))
+            .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Ok(None);
+        }
+        match action {
+            RuntimeAction::Install => {
+                let root = window.path().resource_dir().map_err(|_| {
+                    ModelError::new(
+                        ModelErrorCode::FileMissing,
+                        "runtime distribution unavailable",
+                    )
+                })?;
+                store.install(runtime, &root.join("runtimes").join(name))?;
+            }
+            RuntimeAction::Import => {
+                let dialog = window.dialog().file();
+                #[cfg(desktop)]
+                let dialog = dialog.set_parent(&window);
+                let Some(folder) = dialog.blocking_pick_folder() else {
+                    return Ok(None);
+                };
+                let path = folder.into_path().map_err(|_| {
+                    ModelError::new(ModelErrorCode::InvalidInput, "invalid runtime directory")
+                })?;
+                store.install(runtime, &path)?;
+            }
+            RuntimeAction::Rollback => store.rollback(runtime)?,
+            RuntimeAction::Uninstall => store.uninstall(runtime)?,
+        }
+        Ok(Some(store.status(runtime)))
+    })
+    .await
+    .map_err(|error| map_join_error(&error))?
 }
 
 pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
