@@ -2,8 +2,8 @@ import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import type { AudioRuntimePort } from "$/modules/audio/ports/audio-runtime";
 import {
-	bpmStateAtom,
 	analyzedBpmStateAtom,
+	bpmStateAtom,
 	pcmDataReadyAtom,
 } from "$/modules/audio/states";
 import { browserAudioRuntime } from "$/platform/audio/BrowserAudioRuntime";
@@ -42,11 +42,11 @@ export const useWaveformAnalyzer = (
 	const offscreenTransferred = useRef(false);
 
 	useEffect(() => {
-		rendererWorkerRef.current = runtime.createWaveformRendererWorker();
 		return () => {
 			rendererWorkerRef.current?.terminate();
+			rendererWorkerRef.current = null;
 		};
-	}, [runtime]);
+	}, []);
 
 	useEffect(() => {
 		if (!audioFile || audioFile.size === 0) {
@@ -55,12 +55,9 @@ export const useWaveformAnalyzer = (
 			return;
 		}
 
-		if (
-			!rendererWorkerRef.current ||
-			!canvasRef.current ||
-			!wsContainerRef.current
-		)
-			return;
+		if (!canvasRef.current || !wsContainerRef.current) return;
+
+		rendererWorkerRef.current ??= runtime.createWaveformRendererWorker();
 
 		if (analyzerWorkerRef.current) {
 			analyzerWorkerRef.current.terminate();

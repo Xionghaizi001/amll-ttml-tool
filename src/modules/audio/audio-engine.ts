@@ -26,7 +26,10 @@ export type {
 };
 
 export class AudioEngineWrapper extends EventTarget {
-	private engine: FFmpegAudioEngine;
+	private engine: FFmpegAudioEngine | null = null;
+	private playbackRate = 1;
+	private stretchAlgorithm: StretchAlgorithm;
+	private masterVolume = 0.5;
 	private readonly trackEngines = new Map<string, FFmpegAudioEngine>();
 	private readonly trackLoadIds = new Map<string, number>();
 	private _mixer: AudioMixer | null = null;
@@ -53,7 +56,7 @@ export class AudioEngineWrapper extends EventTarget {
 	private get gain() {
 		if (this.gainNode) return this.gainNode;
 		this.gainNode = this.ctx.createGain();
-		this.gainNode.gain.value = 0.5;
+		this.gainNode.gain.value = this.masterVolume;
 		this.gainNode.connect(this.ctx.destination);
 		return this.gainNode;
 	}
@@ -90,7 +93,7 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 
 	private emitTimeUpdate() {
-		const currentTime = this.engine.currentTime;
+		const currentTime = this.musicCurrentTime;
 		this.timeUpdateListeners.forEach((fn) => {
 			fn(currentTime);
 		});
@@ -118,8 +121,8 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 
 	private clearAuditionState() {
-		if (this.engine.pauseAt !== null || this.host.getIsAuditioning()) {
-			this.engine.pauseAt = null;
+		if (this.engine?.pauseAt != null || this.host.getIsAuditioning()) {
+			if (this.engine) this.engine.pauseAt = null;
 			this.host.setIsAuditioning(false);
 		}
 	}
@@ -131,49 +134,52 @@ export class AudioEngineWrapper extends EventTarget {
 	) {
 		super();
 
-		this.engine = new FFmpegAudioEngine({
-			audioContext: this.ctx,
-			gainNode: this.mainGain,
-			defaultAlgorithm: host.getStretchAlgorithm(),
-			assets: runtime.audioEngineAssets,
-		});
-
+		this.stretchAlgorithm = host.getStretchAlgorithm();
 		host.subscribeStretchAlgorithm((algorithm) => {
-			this.engine.algorithm = algorithm;
-			for (const trackEngine of this.trackEngines.values()) {
-				trackEngine.algorithm = algorithm;
-			}
+			this.algorithm = algorithm;
 		});
 	}
 
-	private setupEngineListeners() {
-		this.engine.addEventListener("play", () => {
+	private createEngine(gainNode: GainNode) {
+		if (this.engine) return this.engine.createReplacement({ gainNode });
+		const engine = new FFmpegAudioEngine({
+			audioContext: this.ctx,
+			gainNode,
+			defaultAlgorithm: this.algorithm,
+			assets: this.runtime.audioEngineAssets,
+		});
+		engine.tempo = this.playbackRate;
+		return engine;
+	}
+
+	private setupEngineListeners(engine: FFmpegAudioEngine) {
+		engine.addEventListener("play", () => {
 			this.host.setPlaying(true);
-			this.host.setEngineState(this.engine.state);
+			this.host.setEngineState(engine.state);
 			this.startTick();
 		});
 
-		this.engine.addEventListener("pause", () => {
+		engine.addEventListener("pause", () => {
 			this.host.setPlaying(false);
-			this.host.setEngineState(this.engine.state);
+			this.host.setEngineState(engine.state);
 			this.stopTick();
 			this.emitTimeUpdate();
 			this.clearAuditionState();
 		});
 
-		this.engine.addEventListener("timeupdate", () => {
+		engine.addEventListener("timeupdate", () => {
 			this.dispatchEvent(new Event("timeupdate"));
 		});
 
-		this.engine.addEventListener("ended", () => {
+		engine.addEventListener("ended", () => {
 			this.host.setPlaying(false);
 			this.stopTick();
 			this.emitTimeUpdate();
 			this.clearAuditionState();
 		});
 
-		this.engine.addEventListener("error", (e) => {
-			this.host.setEngineState(this.engine.state);
+		engine.addEventListener("error", (e) => {
+			this.host.setEngineState(engine.state);
 			this.host.setError(e.detail.message);
 			audioEngineLogger.error(e.detail.message);
 			this.stopTick();
@@ -182,11 +188,8 @@ export class AudioEngineWrapper extends EventTarget {
 
 	//#region Playback APIs
 	get musicLoaded() {
-		return (
-			this.engine.state === "ready" ||
-			this.engine.state === "playing" ||
-			this.engine.state === "paused"
-		);
+		const state = this.engine?.state;
+		return state === "ready" || state === "playing" || state === "paused";
 	}
 
 	get audioTrackMetadata(): AudioTrackMetadata {
@@ -194,44 +197,49 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 
 	get cover() {
-		return this.engine.cover;
+		return this.engine?.cover ?? null;
 	}
 
 	get musicPlaying() {
-		return this.engine.state === "playing";
+		return this.engine?.state === "playing";
 	}
 
 	get musicCurrentTime() {
-		return this.engine.currentTime;
+		return this.engine?.currentTime ?? 0;
 	}
 
 	get musicDuration() {
-		return this.engine.duration;
+		return this.engine?.duration ?? 0;
 	}
 
 	get musicPlayBackRate() {
-		return this.engine.rate;
+		return this.playbackRate;
 	}
 	set musicPlayBackRate(v: number) {
-		this.engine.tempo = v;
+		if (!Number.isFinite(v)) return;
+		this.playbackRate = Math.max(0.1, v);
+		if (this.engine) this.engine.tempo = this.playbackRate;
 		for (const trackEngine of this.trackEngines.values()) {
-			trackEngine.tempo = v;
+			trackEngine.tempo = this.playbackRate;
 		}
 	}
 
 	get volume() {
-		return this.mixer.masterVolume;
+		return this.masterVolume;
 	}
 	set volume(v: number) {
-		this.mixer.setMasterVolume(v);
+		if (!Number.isFinite(v)) return;
+		this.masterVolume = Math.max(0, Math.min(1, v));
+		if (this.gainNode) this.mixer.setMasterVolume(this.masterVolume);
 		this.dispatchEvent(new Event("volume-change"));
 	}
 
 	get algorithm(): StretchAlgorithm {
-		return this.engine.algorithm;
+		return this.stretchAlgorithm;
 	}
 	set algorithm(v: StretchAlgorithm) {
-		this.engine.algorithm = v;
+		this.stretchAlgorithm = v;
+		if (this.engine) this.engine.algorithm = v;
 		for (const trackEngine of this.trackEngines.values()) {
 			trackEngine.algorithm = v;
 		}
@@ -269,13 +277,14 @@ export class AudioEngineWrapper extends EventTarget {
 			});
 		}
 
-		this.engine.currentTime = targetTime;
+		if (this.engine) this.engine.currentTime = targetTime;
 		for (const trackEngine of this.trackEngines.values()) {
 			trackEngine.currentTime = targetTime;
 		}
 	}
 
 	async resumeMusic() {
+		if (!this.engine) return;
 		this.clearAuditionState();
 		const currentTime = this.musicCurrentTime;
 		const playTasks: Promise<void>[] = [this.engine.play()];
@@ -287,7 +296,7 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 
 	pauseMusic() {
-		this.engine.pause();
+		this.engine?.pause();
 		for (const trackEngine of this.trackEngines.values()) {
 			trackEngine.pause();
 		}
@@ -301,7 +310,7 @@ export class AudioEngineWrapper extends EventTarget {
 	 * @returns
 	 */
 	auditionRange(startTimeInSeconds: number, endTimeInSeconds: number) {
-		if (!this.musicLoaded) {
+		if (!this.engine || !this.musicLoaded) {
 			audioEngineLogger.warn("音频未加载, 无法预览音频");
 			return;
 		}
@@ -342,7 +351,7 @@ export class AudioEngineWrapper extends EventTarget {
 			existing.destroy();
 			this.trackEngines.delete(id);
 		}
-		return this.mixer.unregisterTrack(id);
+		return this._mixer?.unregisterTrack(id) ?? false;
 	}
 
 	setTrackName(id: string, name: string): void {
@@ -354,13 +363,15 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 
 	getTracks(): AudioTrackSnapshot[] {
-		return this.mixer.getTrackSnapshots();
+		return this._mixer?.getTrackSnapshots() ?? [];
 	}
 
 	subscribeTracks(
 		listener: (tracks: AudioTrackSnapshot[]) => void,
 	): () => void {
-		return this.mixer.subscribe(listener);
+		const onChange = () => listener(this.getTracks());
+		this.addEventListener("tracks-change", onChange);
+		return () => this.removeEventListener("tracks-change", onChange);
 	}
 
 	async loadTrack(id: string, src: File): Promise<AudioTrackSnapshot> {
@@ -371,7 +382,7 @@ export class AudioEngineWrapper extends EventTarget {
 		const loadId = (this.trackLoadIds.get(id) ?? 0) + 1;
 		this.trackLoadIds.set(id, loadId);
 
-		const next = this.engine.createReplacement({ gainNode: channel.gainNode });
+		const next = this.createEngine(channel.gainNode);
 		try {
 			await next.loadFile(src);
 			if (
@@ -391,8 +402,8 @@ export class AudioEngineWrapper extends EventTarget {
 			prev.destroy();
 		}
 
-		next.tempo = this.engine.tempo;
-		next.algorithm = this.engine.algorithm;
+		next.tempo = this.playbackRate;
+		next.algorithm = this.algorithm;
 		this.trackEngines.set(id, next);
 		this.mixer.setTrackMediaState(id, {
 			loaded: true,
@@ -425,7 +436,7 @@ export class AudioEngineWrapper extends EventTarget {
 	async loadMusic(src: File): Promise<TTMLMetadata[]> {
 		const id = ++this.loadId;
 		// loadFile resets its decoder. Keep the live session until the new one is ready.
-		const next = this.engine.createReplacement();
+		const next = this.createEngine(this.mainGain);
 		this.host.setEngineState("loading");
 		try {
 			await next.loadFile(src);
@@ -434,19 +445,20 @@ export class AudioEngineWrapper extends EventTarget {
 			const message = getErrorMessage(error);
 			next.destroy();
 			if (id === this.loadId) {
-				this.host.setEngineState(this.engine.state);
+				this.host.setEngineState(this.engine?.state ?? "idle");
 				this.host.setError(message);
 			}
 			throw error instanceof Error ? error : new Error(message);
 		}
 		this.pauseMusic();
 		this.clearAuditionState();
-		if (next.tempo !== this.engine.tempo) next.tempo = this.engine.tempo;
-		if (next.volume !== this.engine.volume) next.volume = this.engine.volume;
-		next.algorithm = this.engine.algorithm;
-		this.engine.destroy();
+		if (next.tempo !== this.playbackRate) next.tempo = this.playbackRate;
+		if (this.engine && next.volume !== this.engine.volume)
+			next.volume = this.engine.volume;
+		next.algorithm = this.algorithm;
+		this.engine?.destroy();
 		this.engine = next;
-		this.setupEngineListeners();
+		this.setupEngineListeners(next);
 		this.updateAudioTrackMetadata(src);
 		this.host.setError(null);
 		this.host.setLoadedAudio(src);
@@ -481,7 +493,7 @@ export class AudioEngineWrapper extends EventTarget {
 
 	private updateAudioTrackMetadata(file?: File) {
 		this._audioTrackMetadata = parseAudioTrackMetadata(
-			this.engine.metadata || {},
+			this.engine?.metadata || {},
 			file,
 		);
 	}

@@ -15,6 +15,7 @@ export const mediaSessionLogger = createLogger("MediaSession");
 
 export function useMediaSession() {
 	const loadedAudio = useAtomValue(loadedAudioAtom);
+	const hasAudio = loadedAudio.size > 0 && "mediaSession" in navigator;
 	const isPlaying = useAtomValue(audioPlayingAtom);
 	const engineState = useAtomValue(audioEngineStateAtom);
 	const durationMs = useAtomValue(currentDurationAtom);
@@ -25,6 +26,7 @@ export function useMediaSession() {
 
 	// 用静音 Audio 占位节点以便在暂停时显示系统媒体控件
 	useEffect(() => {
+		if (!hasAudio) return;
 		const silentBlob = createSilentWavBlob(10);
 		const objectUrl = URL.createObjectURL(silentBlob);
 		const audio = new Audio(objectUrl);
@@ -36,22 +38,22 @@ export function useMediaSession() {
 			URL.revokeObjectURL(objectUrl);
 			silentAudioRef.current = null;
 		};
-	}, []);
+	}, [hasAudio]);
 
 	useEffect(() => {
 		const audio = silentAudioRef.current;
-		if (!audio) return;
+		if (!hasAudio || !audio) return;
 
 		if (isPlaying) {
 			void audio.play().catch(() => {});
 		} else {
 			audio.pause();
 		}
-	}, [isPlaying]);
+	}, [hasAudio, isPlaying]);
 
 	const setPositionStateOptimistically = useCallback(
 		(targetTimeSec: number) => {
-			if (!("mediaSession" in navigator)) return;
+			if (!hasAudio) return;
 			if (!("setPositionState" in navigator.mediaSession)) return;
 
 			const durationSec = durationMs / 1000;
@@ -74,11 +76,11 @@ export function useMediaSession() {
 				}
 			}
 		},
-		[durationMs, playbackRate],
+		[hasAudio, durationMs, playbackRate],
 	);
 
 	useEffect(() => {
-		if (!("mediaSession" in navigator)) return;
+		if (!hasAudio) return;
 
 		const actionHandlers: [
 			MediaSessionAction,
@@ -150,11 +152,11 @@ export function useMediaSession() {
 				} catch {}
 			}
 		};
-	}, [setPositionStateOptimistically]);
+	}, [hasAudio, setPositionStateOptimistically]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Update metadata when loaded audio or engine state changes
 	useEffect(() => {
-		if (!("mediaSession" in navigator)) return;
+		if (!hasAudio) return;
 
 		const { titles, artists, albums, fileName } =
 			audioEngine.audioTrackMetadata;
@@ -203,7 +205,7 @@ export function useMediaSession() {
 		} catch (e) {
 			mediaSessionLogger.warn("Failed to set MediaMetadata", e);
 		}
-	}, [loadedAudio, engineState]);
+	}, [hasAudio, loadedAudio, engineState]);
 
 	useEffect(() => {
 		return () => {
@@ -215,7 +217,7 @@ export function useMediaSession() {
 	}, []);
 
 	useEffect(() => {
-		if (!("mediaSession" in navigator)) return;
+		if (!hasAudio) return;
 
 		if (engineState === "idle" || engineState === "loading") {
 			navigator.mediaSession.playbackState = "none";
@@ -224,10 +226,10 @@ export function useMediaSession() {
 		} else {
 			navigator.mediaSession.playbackState = "paused";
 		}
-	}, [isPlaying, engineState]);
+	}, [hasAudio, isPlaying, engineState]);
 
 	useEffect(() => {
-		if (!("mediaSession" in navigator)) return;
+		if (!hasAudio) return;
 		if (!("setPositionState" in navigator.mediaSession)) return;
 
 		const updatePosition = () => {
@@ -259,5 +261,5 @@ export function useMediaSession() {
 		return () => {
 			audioEngine.removeEventListener("timeupdate", updatePosition);
 		};
-	}, [durationMs, playbackRate]);
+	}, [hasAudio, durationMs, playbackRate]);
 }
