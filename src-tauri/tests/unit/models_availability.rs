@@ -5,7 +5,7 @@ use super::{
     error::{ModelError, ModelErrorCode},
     llama_backend::{
         LlamaCppBackend, LlamaProcessSpawner, LlamaServerProcess, LlamaServerSpawnSpec,
-        build_llama_server_args, detected_providers,
+        build_llama_server_args, detected_devices,
     },
     metadata::{ExecutionProvider, ModelCapability, ModelFormat},
     session_manager::{ModelSessionManager, SessionBudget},
@@ -28,19 +28,41 @@ fn llama_probe_requires_managed_path_and_reports_enumerated_devices() {
     let backend = LlamaCppBackend::from_path("llama-server".into());
     assert!(!backend.is_available());
     assert_eq!(
-        detected_providers("Available devices:\n  (none)"),
+        detected_devices("Available devices:\n  (none)", None).providers,
         [ExecutionProvider::Cpu]
     );
     assert_eq!(
-        detected_providers(
-            "CUDA: loaded\nAvailable devices:\n  CUDA0: A\n  CUDA1: B\n  Vulkan0: A"
-        ),
+        detected_devices(
+            "CUDA: loaded\nAvailable devices:\n  CUDA0: A\n  CUDA1: B\n  Vulkan0: A",
+            None
+        )
+        .providers,
         [
-            ExecutionProvider::Cpu,
             ExecutionProvider::Cuda,
-            ExecutionProvider::Vulkan
+            ExecutionProvider::Vulkan,
+            ExecutionProvider::Cpu,
         ]
     );
+}
+
+#[test]
+fn llama_matches_adapter_name_across_backend_specific_indices() {
+    let list = "Available devices:\n  Vulkan0: Integrated GPU (16000 MiB, 15000 MiB free)\n  Vulkan2: Discrete GPU (8192 MiB, 7100 MiB free)\n  CUDA0: Other GPU\n  CUDA1: Discrete GPU";
+    let devices = detected_devices(list, Some("Discrete GPU"));
+    assert_eq!(devices.select(None).as_deref(), Some("CUDA1"));
+    assert_eq!(
+        devices.select(Some(ExecutionProvider::Vulkan)).as_deref(),
+        Some("Vulkan2")
+    );
+    assert_eq!(devices.select(Some(ExecutionProvider::Cpu)), None);
+    let vulkan = list.split_once("CUDA0").unwrap().0;
+    assert_eq!(
+        detected_devices(vulkan, Some("Discrete GPU"))
+            .select(None)
+            .as_deref(),
+        Some("Vulkan2")
+    );
+    assert_eq!(detected_devices(vulkan, None).select(None), None);
 }
 
 #[test]

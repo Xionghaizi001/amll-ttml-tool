@@ -350,7 +350,11 @@ impl ModelSessionManager {
             }
         }
 
-        let default_provider = providers.first().copied().unwrap_or(ExecutionProvider::Cpu);
+        let default_provider = providers
+            .iter()
+            .copied()
+            .find(|&provider| provider != ExecutionProvider::Cpu)
+            .unwrap_or(ExecutionProvider::Cpu);
 
         RuntimeInfo {
             available: !supported_formats.is_empty(),

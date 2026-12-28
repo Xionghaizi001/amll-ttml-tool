@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -48,6 +48,7 @@ pub struct LlamaServerSpawnSpec {
     pub api_key: String,
     pub context_length: Option<u32>,
     pub gpu_layers: Option<u32>,
+    pub device: Option<String>,
     pub threads: Option<usize>,
     pub embedding: bool,
 }
@@ -60,6 +61,10 @@ pub trait LlamaServerProcess: Send {
 
 pub trait LlamaProcessSpawner: Send + Sync {
     fn is_available(&self) -> bool;
+
+    fn preferred_device(&self, _provider: Option<ExecutionProvider>) -> Option<String> {
+        None
+    }
 
     /// # Errors
     /// Returns an error when the installed runtime cannot enumerate devices.
@@ -147,6 +152,8 @@ pub fn build_llama_server_args(spec: &LlamaServerSpawnSpec) -> Vec<OsString> {
         args.push(OsString::from(gpu_layers.to_string()));
         if gpu_layers == 0 {
             args.extend([OsString::from("--device"), OsString::from("none")]);
+        } else if let Some(device) = &spec.device {
+            args.extend([OsString::from("--device"), OsString::from(device)]);
         }
     }
     if let Some(threads) = spec.threads.filter(|&value| value > 0) {
@@ -171,30 +178,79 @@ fn is_server_binary(path: &Path) -> bool {
     path.is_file()
 }
 
-pub(super) fn detected_providers(output: &str) -> Vec<ExecutionProvider> {
-    let mut providers = vec![ExecutionProvider::Cpu];
-    for line in output.lines() {
-        let Some((device, _)) = line.trim().split_once(':') else {
+#[derive(Default)]
+pub(super) struct LlamaDevices {
+    pub(super) providers: Vec<ExecutionProvider>,
+    cuda: Option<String>,
+    vulkan: Option<String>,
+}
+
+impl LlamaDevices {
+    pub(super) fn select(&self, provider: Option<ExecutionProvider>) -> Option<String> {
+        let provider = provider
+            .filter(|p| *p != ExecutionProvider::Auto)
+            .or_else(|| self.providers.first().copied())?;
+        match provider {
+            ExecutionProvider::Cuda => self.cuda.clone(),
+            ExecutionProvider::Vulkan => self.vulkan.clone(),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn detected_devices(output: &str, adapter: Option<&str>) -> LlamaDevices {
+    let mut devices = LlamaDevices::default();
+    let mut has_vulkan = false;
+    let mut cuda_matches = false;
+    for line in output
+        .lines()
+        .skip_while(|line| !line.contains("Available devices:"))
+    {
+        let Some((device, description)) = line.trim().split_once(':') else {
             continue;
         };
         let name = device.trim_end_matches(|c: char| c.is_ascii_digit());
         if name == device {
             continue;
         }
-        let provider = match name {
-            "CUDA" => ExecutionProvider::Cuda,
-            "Vulkan" => ExecutionProvider::Vulkan,
-            _ => continue,
-        };
-        if !providers.contains(&provider) {
-            providers.push(provider);
+        // Device indices are local to each backend and may differ from DXGI.
+        let matches_adapter = adapter.is_some_and(|adapter| {
+            let description = description.trim();
+            description.eq_ignore_ascii_case(adapter)
+                || description
+                    .rsplit_once(" (")
+                    .is_some_and(|(model, _)| model.eq_ignore_ascii_case(adapter))
+        });
+        match name {
+            "CUDA" if matches_adapter || devices.cuda.is_none() => {
+                devices.cuda = Some(device.to_owned());
+                cuda_matches = matches_adapter;
+            }
+            "Vulkan" => {
+                has_vulkan = true;
+                if matches_adapter {
+                    devices.vulkan = Some(device.to_owned());
+                }
+            }
+            _ => {}
         }
     }
-    providers
+    if devices.cuda.is_some() {
+        devices.providers.push(ExecutionProvider::Cuda);
+    }
+    if has_vulkan {
+        devices.providers.push(ExecutionProvider::Vulkan);
+    }
+    if devices.vulkan.is_some() && !cuda_matches {
+        devices.providers.reverse();
+    }
+    devices.providers.push(ExecutionProvider::Cpu);
+    devices
 }
 
 struct CommandLlamaSpawner {
     binary: PathBuf,
+    devices: OnceLock<LlamaDevices>,
 }
 
 impl CommandLlamaSpawner {
@@ -224,14 +280,11 @@ impl CommandLlamaSpawner {
         }
         Ok(cmd)
     }
-}
 
-impl LlamaProcessSpawner for CommandLlamaSpawner {
-    fn is_available(&self) -> bool {
-        self.binary.is_absolute() && is_server_binary(&self.binary)
-    }
-
-    fn probe(&self) -> Result<Vec<ExecutionProvider>, ModelError> {
+    fn devices(&self) -> Result<&LlamaDevices, ModelError> {
+        if let Some(devices) = self.devices.get() {
+            return Ok(devices);
+        }
         // Different llama.cpp builds print the device list to stdout or stderr.
         let failed = |_| {
             ModelError::new(
@@ -282,7 +335,27 @@ impl LlamaProcessSpawner for CommandLlamaSpawner {
                 "llama-server returned no device list",
             ));
         }
-        Ok(detected_providers(&list))
+        #[cfg(windows)]
+        let adapter = super::gpu::preferred_adapter_name();
+        #[cfg(not(windows))]
+        let adapter: Option<String> = None;
+        Ok(self
+            .devices
+            .get_or_init(|| detected_devices(&list, adapter.as_deref())))
+    }
+}
+
+impl LlamaProcessSpawner for CommandLlamaSpawner {
+    fn is_available(&self) -> bool {
+        self.binary.is_absolute() && is_server_binary(&self.binary)
+    }
+
+    fn probe(&self) -> Result<Vec<ExecutionProvider>, ModelError> {
+        Ok(self.devices()?.providers.clone())
+    }
+
+    fn preferred_device(&self, provider: Option<ExecutionProvider>) -> Option<String> {
+        self.devices().ok()?.select(provider)
     }
 
     fn spawn(
@@ -1132,7 +1205,10 @@ impl LlamaCppBackend {
     #[must_use]
     pub fn from_path(path: PathBuf) -> Self {
         Self::with_spawner(
-            Arc::new(CommandLlamaSpawner { binary: path }),
+            Arc::new(CommandLlamaSpawner {
+                binary: path,
+                devices: OnceLock::new(),
+            }),
             Duration::from_millis(DEFAULT_STARTUP_TIMEOUT_MS),
         )
     }
@@ -1141,7 +1217,14 @@ impl LlamaCppBackend {
         self.spawner.probe()
     }
 
-    fn start(&self, mut spec: LlamaServerSpawnSpec) -> Result<ManagedLlamaSidecar, ModelError> {
+    fn start(
+        &self,
+        mut spec: LlamaServerSpawnSpec,
+        provider: Option<ExecutionProvider>,
+    ) -> Result<ManagedLlamaSidecar, ModelError> {
+        if spec.gpu_layers.is_some_and(|layers| layers > 0) {
+            spec.device = self.spawner.preferred_device(provider);
+        }
         let launch = |spec: &LlamaServerSpawnSpec| {
             ManagedLlamaSidecar::start(self.spawner.as_ref(), spec, self.startup_timeout)
         };
@@ -1156,6 +1239,7 @@ impl LlamaCppBackend {
                     ) =>
             {
                 spec.gpu_layers = Some(0);
+                spec.device = None;
                 spec.port = allocate_loopback_port()?;
                 spec.api_key = generate_api_key();
                 launch(&spec)
@@ -1223,11 +1307,12 @@ impl ModelBackend for LlamaCppBackend {
             api_key: generate_api_key(),
             context_length: Some(context_length),
             gpu_layers: Some(resolve_gpu_layers(options.provider, options.gpu_layers)),
+            device: None,
             threads: options.threads,
             embedding: false,
         };
 
-        let sidecar = self.start(spec)?;
+        let sidecar = self.start(spec, options.provider)?;
         Ok(Box::new(LlamaTextSession {
             sidecar,
             context_length,
@@ -1252,11 +1337,12 @@ impl ModelBackend for LlamaCppBackend {
             api_key: generate_api_key(),
             context_length: None,
             gpu_layers: Some(resolve_gpu_layers(options.provider, None)),
+            device: None,
             threads: options.threads,
             embedding: true,
         };
 
-        let sidecar = self.start(spec)?;
+        let sidecar = self.start(spec, options.provider)?;
 
         let mut session = LlamaEmbeddingSession {
             sidecar,

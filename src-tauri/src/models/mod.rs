@@ -6,6 +6,8 @@ pub mod engine;
 pub mod error;
 pub mod fs_utils;
 pub mod gguf_probe;
+#[cfg(windows)]
+mod gpu;
 pub mod idle;
 pub mod inference;
 pub mod llama_backend;

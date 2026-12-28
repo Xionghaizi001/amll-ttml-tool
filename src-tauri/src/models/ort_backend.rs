@@ -189,7 +189,13 @@ fn provider_dispatch(provider: ExecutionProvider) -> Option<ExecutionProviderDis
         ExecutionProvider::DirectMl => {
             #[cfg(target_os = "windows")]
             {
-                Some(ep::DirectML::default().build())
+                Some(
+                    ep::DirectML::default()
+                        .with_performance_preference(
+                            ep::directml::PerformancePreference::HighPerformance,
+                        )
+                        .build(),
+                )
             }
             #[cfg(not(target_os = "windows"))]
             {

@@ -569,6 +569,7 @@ fn llama_server_cli_args_cover_text_and_embedding_flags() {
         api_key: "secret-token".into(),
         context_length: Some(8192),
         gpu_layers: Some(99),
+        device: Some("Vulkan1".into()),
         threads: Some(4),
         embedding: true,
     };
@@ -589,6 +590,8 @@ fn llama_server_cli_args_cover_text_and_embedding_flags() {
             "8192",
             "--n-gpu-layers",
             "99",
+            "--device",
+            "Vulkan1",
             "--threads",
             "4",
             "--embedding",
