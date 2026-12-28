@@ -1,10 +1,10 @@
 import { Dialog } from "@radix-ui/themes";
 import type { ComponentType } from "react";
-import { useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { formWidths } from "./DeclarativeFormHost";
+import { formWidths } from "./form-widths";
 import { localizeText } from "./localize";
 import { pluginViewService } from "./plugin-view-host";
+import type { OpenPluginDialogView } from "./plugin-view-service";
 
 /**
  * Renders the plugin `dialog-view` trusted views that are currently open
@@ -14,14 +14,12 @@ import { pluginViewService } from "./plugin-view-host";
  * "插件间关系" §2). These trusted components run with application privileges;
  * the scope marker is not a UI sandbox.
  */
-export const PluginDialogViewHost = () => {
-	const open = useSyncExternalStore(
-		pluginViewService.subscribe,
-		pluginViewService.getSnapshot,
-		pluginViewService.getSnapshot,
-	);
+export const PluginDialogViewHost = ({
+	open,
+}: {
+	open: OpenPluginDialogView[];
+}) => {
 	const { i18n } = useTranslation();
-	if (open.length === 0) return null;
 	return (
 		<>
 			{open.map(({ id, pluginId, record }) => {
@@ -47,7 +45,9 @@ export const PluginDialogViewHost = () => {
 							<Dialog.Title>
 								{localizeText(record.title, i18n.language)}
 							</Dialog.Title>
-							<div data-amll-plugin-scope={pluginId}><View /></div>
+							<div data-amll-plugin-scope={pluginId}>
+								<View />
+							</div>
 						</Dialog.Content>
 					</Dialog.Root>
 				);

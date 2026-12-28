@@ -15,41 +15,35 @@ import {
 	TextArea,
 	TextField,
 } from "@radix-ui/themes";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { declarativeFormService } from "./declarative-form-service";
+import {
+	type DeclarativeFormRequest,
+	declarativeFormService,
+} from "./declarative-form-service";
 import {
 	collectFormDefaultValues,
 	isFormValid,
 	matchesFormCondition,
 	sanitizeFormValues,
 } from "./form-model";
+import { formWidths } from "./form-widths";
 
 const localize = (text: LocalizedText, locale: string): string => {
 	if (typeof text === "string") return text;
 	return text[locale] ?? text[locale.split("-")[0]] ?? text.default;
 };
 
-export const formWidths = {
-	small: "450px",
-	medium: "560px",
-	large: "720px",
-} as const;
-export const DeclarativeFormHost = () => {
+export const DeclarativeFormHost = ({
+	request,
+}: {
+	request: DeclarativeFormRequest;
+}) => {
 	const { i18n, t } = useTranslation();
-	const request = useSyncExternalStore(
-		declarativeFormService.subscribe,
-		declarativeFormService.getSnapshot,
-		() => null,
-	);
-	const [values, setValues] = useState<Record<string, FormValueV0>>({});
-
-	useEffect(() => {
-		setValues(request ? collectFormDefaultValues(request.schema.fields) : {});
-	}, [request]);
-
-	if (!request) return null;
 	const { schema, fullScreen } = request;
+	const [values, setValues] = useState(() =>
+		collectFormDefaultValues(schema.fields),
+	);
 	const setValue = (key: string, value: FormValueV0) =>
 		setValues((current) => ({ ...current, [key]: value }));
 	const renderFields = (fields: readonly FormFieldV0[]) =>

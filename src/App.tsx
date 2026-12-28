@@ -27,7 +27,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform, version } from "@tauri-apps/plugin-os";
 import { AnimatePresence, MotionGlobalConfig } from "framer-motion";
 import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ErrorBoundary } from "react-error-boundary";
 import { useTranslation } from "react-i18next";
@@ -38,6 +38,7 @@ import { isAudioFileExtension } from "$/plugins/adapters/audio-file";
 import { audioFetchDialogAtom } from "$/states/dialogs";
 import styles from "./App.module.css";
 import DarkThemeDetector from "./components/DarkThemeDetector";
+import Dialogs from "./components/Dialogs";
 import RibbonBar from "./components/RibbonBar";
 import { Sidebar } from "./components/Sidebar/index.tsx";
 import { TitleBar } from "./components/TitleBar";
@@ -69,8 +70,6 @@ import {
 	toolModeAtom,
 	uiZoomAtom,
 } from "./states/main.ts";
-
-const Dialogs = lazy(() => import("./components/Dialogs"));
 
 // Builtin Edit/Sync/Preview must exist before the first render of the
 // registry-driven TitleBar/RibbonBar/main viewport; builtin format providers
@@ -316,9 +315,7 @@ function EditorApp() {
 							<AudioControls />
 						</Box>
 					</Flex>
-					<Suspense fallback={null}>
-						<Dialogs />
-					</Suspense>
+					<Dialogs />
 					<DragGhostRenderer />
 				</div>
 
