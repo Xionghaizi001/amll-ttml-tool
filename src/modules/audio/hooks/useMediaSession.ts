@@ -208,13 +208,17 @@ export function useMediaSession() {
 	}, [hasAudio, loadedAudio, engineState]);
 
 	useEffect(() => {
+		if (!hasAudio) return;
 		return () => {
+			navigator.mediaSession.metadata = null;
+			navigator.mediaSession.playbackState = "none";
+			navigator.mediaSession.setPositionState?.();
 			if (prevObjectUrlRef.current) {
 				URL.revokeObjectURL(prevObjectUrlRef.current);
 				prevObjectUrlRef.current = null;
 			}
 		};
-	}, []);
+	}, [hasAudio]);
 
 	useEffect(() => {
 		if (!hasAudio) return;

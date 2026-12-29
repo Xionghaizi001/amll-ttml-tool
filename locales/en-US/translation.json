@@ -108,6 +108,8 @@
 			"providerOrder": "Provider order",
 			"resetOrder": "Reset order",
 			"defaultSteps": "Default processing steps",
+			"advanced": "Advanced options",
+			"closeFile": "Close current audio file",
 			"addProcessor": "Add processor",
 			"noProcessors": "No processors available",
 			"loadAudio": "Load audio",

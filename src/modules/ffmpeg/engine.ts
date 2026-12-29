@@ -392,6 +392,7 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 		}
 
 		await this.renderer.resumeContext();
+		if (!this.audioController) return;
 
 		this._state = "playing";
 		this.audioController.play();
@@ -419,6 +420,7 @@ export class FFmpegAudioEngine extends TypedEventTarget<EngineEventMap> {
 	}
 
 	public destroy(): void {
+		this.loadSessionId++;
 		if (this.abortController) {
 			this.abortController.abort();
 			this.abortController = null;

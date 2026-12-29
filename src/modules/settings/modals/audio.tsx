@@ -9,6 +9,7 @@ import {
 	ArrowSort24Regular,
 	Star24Regular,
 	MusicNote124Regular,
+	Dismiss24Regular,
 } from "@fluentui/react-icons";
 import {
 	Flex,
@@ -33,7 +34,10 @@ import {
 	audioProvidersAtom,
 } from "$/plugins/trusted/audio-providers";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
+import { audioEngine } from "$/modules/audio/audio-engine";
 import {
+	audioEngineStateAtom,
+	loadedAudioAtom,
 	playbackRateAtom,
 	stretchAlgorithmAtom,
 	volumeAtom,
@@ -45,6 +49,8 @@ export function SettingsAudioTab({ openLibrary }: { openLibrary: () => void }) {
 	const [volume, setVolume] = useAtom(volumeAtom);
 	const [playbackRate, setPlaybackRate] = useAtom(playbackRateAtom);
 	const [stretchAlgorithm, setStretchAlgorithm] = useAtom(stretchAlgorithmAtom);
+	const engineState = useAtomValue(audioEngineStateAtom);
+	const audioFile = useAtomValue(loadedAudioAtom);
 	return (
 		<Flex direction="column" gap="4">
 			<SettingsGroup title={t("settings.group.playback", "播放")}>
@@ -145,6 +151,20 @@ export function SettingsAudioTab({ openLibrary }: { openLibrary: () => void }) {
 			</SettingsGroup>
 			<AudioPreferences />
 			<DefaultRouteSettings />
+			<SettingsGroup title={t("settings.audio.advanced", "高级选项")}>
+				<SettingsRow icon={<Dismiss24Regular />}>
+					<Button
+						variant="ghost"
+						color="gray"
+						highContrast
+						style={{ justifyContent: "start", minHeight: 44 }}
+						disabled={!audioFile.size && engineState !== "loading"}
+						onClick={() => audioEngine.closeMusic()}
+					>
+						{t("settings.audio.closeFile", "关闭当前音频文件")}
+					</Button>
+				</SettingsRow>
+			</SettingsGroup>
 		</Flex>
 	);
 }

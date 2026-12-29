@@ -87,6 +87,8 @@ self.onmessage = (e: MessageEvent) => {
 			drawWaveform();
 		}
 	} else if (type === "CLEAR") {
+		analyzerPort?.close();
+		analyzerPort = null;
 		peaksCount = 0;
 		peaksCapacity = 16384 * 3;
 		peaksBuffer = new Float32Array(peaksCapacity);

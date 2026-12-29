@@ -160,7 +160,7 @@ describe("LyricFileFlow", () => {
 			handle.dispose();
 		}
 	});
-	it("merges acquired tags only after decoding and retains the session on failure", async () => {
+	it("merges decoded tags and releases audio on replacement and manual close", async () => {
 		vi.doMock("$/platform/audio/BrowserAudioRuntime", () => ({
 			browserAudioRuntime: {
 				audioEngineAssets: {},
@@ -176,17 +176,18 @@ describe("LyricFileFlow", () => {
 		vi.spyOn(AudioRenderer.prototype, "initialize").mockResolvedValue(undefined);
 		vi.spyOn(AudioRenderer.prototype, "bindQueue").mockResolvedValue(undefined);
 		const decode = vi.spyOn(DecoderWorkerClient.prototype, "init");
+		const terminate = vi.fn();
 		vi.stubGlobal("fetch", async () => new Response(new Uint8Array([0, 97, 115, 109])));
 		vi.stubGlobal("Worker", class {
 			onmessage?: (event: MessageEvent) => void;
 			postMessage({ type }: { type: string }) {
 				if (type !== "INIT") return;
-				const data = decode.mock.calls.length === 1
+				const data = decode.mock.calls.length !== 2
 					? { type: "INIT_DONE", payload: { duration: 42, metadata: { title: "From tags", artist: "Artist" } } }
 					: { type: "DECODE_ERROR", error: "decode failed" };
 				this.onmessage?.(new MessageEvent("message", { data }));
 			}
-			terminate() {}
+			terminate = terminate;
 		});
 		const { flow, state } = createHarness({
 			loadAudio: (file) => audioEngine.loadMusic(file),
@@ -221,10 +222,19 @@ describe("LyricFileFlow", () => {
 				ok: false, failedStep: "load", completedSteps: ["fetch"],
 				error: { message: "decode failed" },
 			});
-			expect(globalStore.get(loadedAudioAtom)).toBe(loaded);
-			expect(audioEngine.musicLoaded).toBe(true);
-			expect(audioEngine.musicDuration).toBe(42);
+			expect(globalStore.get(loadedAudioAtom).size).toBe(0);
+			expect(audioEngine.musicLoaded).toBe(false);
+			expect(audioEngine.musicDuration).toBe(0);
 			expect(decode).toHaveBeenCalledTimes(2);
+			expect(terminate.mock.invocationCallOrder[0]).toBeLessThan(decode.mock.invocationCallOrder[1]);
+
+			await audioEngine.loadMusic(decode.mock.calls[0][0]);
+			expect(audioEngine.musicDuration).toBe(42);
+			audioEngine.closeMusic();
+			expect(terminate).toHaveBeenCalledTimes(3);
+			expect(globalStore.get(loadedAudioAtom).size).toBe(0);
+			expect(audioEngine.audioTrackMetadata.titles).toEqual([]);
+			expect(audioEngine.musicDuration).toBe(0);
 		} finally {
 			handle.dispose();
 			globalStore.set(loadedAudioAtom, previous);

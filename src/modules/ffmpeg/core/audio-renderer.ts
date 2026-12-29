@@ -3,6 +3,7 @@ import type { WorkletCommand, WorkletEvent } from "../worklet/types";
 
 export class AudioRenderer {
 	private initCounter = 0;
+	private rejectBinding: ((error: Error) => void) | null = null;
 
 	private workletNode: AudioWorkletNode | null = null;
 	private gainNode: GainNode | null;
@@ -71,6 +72,7 @@ export class AudioRenderer {
 			}
 
 			const currentInitId = ++this.initCounter;
+			this.rejectBinding = reject;
 			this.workletNode.port.onmessage = (event: MessageEvent<WorkletEvent>) => {
 				const data = event.data;
 
@@ -78,11 +80,13 @@ export class AudioRenderer {
 					data.type === "INIT_DONE" &&
 					data.payload.initId === currentInitId
 				) {
+					this.rejectBinding = null;
 					resolve();
 				} else if (
 					data.type === "INIT_ERROR" &&
 					data.payload.initId === currentInitId
 				) {
+					this.rejectBinding = null;
 					reject(new Error(`Worklet INIT failed: ${data.payload.message}`));
 				} else {
 					this.onMessage?.(data);
@@ -160,6 +164,9 @@ export class AudioRenderer {
 	 */
 	public destroyNode(): void {
 		if (this.workletNode) {
+			this.rejectBinding?.(new Error("Audio worklet initialization aborted"));
+			this.rejectBinding = null;
+			this.workletNode.port.onmessage = null;
 			this.postCommand({ type: "DESTROY" });
 			this.workletNode.disconnect();
 			this.workletNode = null;

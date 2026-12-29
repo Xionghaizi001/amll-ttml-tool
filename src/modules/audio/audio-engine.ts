@@ -34,7 +34,7 @@ export class AudioEngineWrapper extends EventTarget {
 	private readonly trackLoadIds = new Map<string, number>();
 	private _mixer: AudioMixer | null = null;
 	private _mainGainNode: GainNode | null = null;
-	private loadId = 0;
+	private pendingEngine: FFmpegAudioEngine | null = null;
 	private _audioTrackMetadata: AudioTrackMetadata = {
 		titles: [],
 		artists: [],
@@ -433,30 +433,46 @@ export class AudioEngineWrapper extends EventTarget {
 	//#endregion
 
 	//#region Load
+	closeMusic(): void {
+		if (!this.engine && !this.pendingEngine) return;
+		this.pauseMusic();
+		this.stopTick();
+		this.clearAuditionState();
+		this.pendingEngine?.destroy();
+		this.pendingEngine = null;
+		this.engine?.destroy();
+		this.engine = null;
+		this.updateAudioTrackMetadata();
+		this.host.setPlaying(false);
+		this.host.setDuration(0);
+		this.host.setError(null);
+		this.host.setEngineState("idle");
+		this.host.setLoadedAudio(new Blob());
+		this.emitTimeUpdate();
+	}
+
 	async loadMusic(src: File): Promise<TTMLMetadata[]> {
-		const id = ++this.loadId;
-		// loadFile resets its decoder. Keep the live session until the new one is ready.
+		// Reuse WASM assets, but release the old decoder before opening the file.
 		const next = this.createEngine(this.mainGain);
+		this.closeMusic();
+		this.pendingEngine = next;
 		this.host.setEngineState("loading");
 		try {
 			await next.loadFile(src);
-			if (id !== this.loadId) throw new Error("Audio load superseded");
+			if (this.pendingEngine !== next) throw new Error("Audio load superseded");
 		} catch (error) {
 			const message = getErrorMessage(error);
 			next.destroy();
-			if (id === this.loadId) {
-				this.host.setEngineState(this.engine?.state ?? "idle");
+			if (this.pendingEngine === next) {
+				this.pendingEngine = null;
+				this.host.setEngineState("idle");
 				this.host.setError(message);
 			}
 			throw error instanceof Error ? error : new Error(message);
 		}
-		this.pauseMusic();
-		this.clearAuditionState();
+		this.pendingEngine = null;
 		if (next.tempo !== this.playbackRate) next.tempo = this.playbackRate;
-		if (this.engine && next.volume !== this.engine.volume)
-			next.volume = this.engine.volume;
 		next.algorithm = this.algorithm;
-		this.engine?.destroy();
 		this.engine = next;
 		this.setupEngineListeners(next);
 		this.updateAudioTrackMetadata(src);

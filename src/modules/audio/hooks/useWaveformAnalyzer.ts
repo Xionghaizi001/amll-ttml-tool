@@ -49,6 +49,7 @@ export const useWaveformAnalyzer = (
 	}, []);
 
 	useEffect(() => {
+		setPcmDataReady(false);
 		if (!audioFile || audioFile.size === 0) {
 			setBpmState({ status: "idle" });
 			rendererWorkerRef.current?.postMessage({ type: "CLEAR" });
@@ -59,12 +60,6 @@ export const useWaveformAnalyzer = (
 
 		rendererWorkerRef.current ??= runtime.createWaveformRendererWorker();
 
-		if (analyzerWorkerRef.current) {
-			analyzerWorkerRef.current.terminate();
-			analyzerWorkerRef.current = null;
-		}
-
-		setPcmDataReady(false);
 		setBpmState({ status: "analyzing" });
 
 		if (!offscreenTransferred.current) {
@@ -136,6 +131,10 @@ export const useWaveformAnalyzer = (
 			},
 			[mc.port1],
 		);
+		return () => {
+			analyzerWorkerRef.current?.terminate();
+			analyzerWorkerRef.current = null;
+		};
 	}, [
 		audioFile,
 		setPcmDataReady,
