@@ -13,5 +13,6 @@ export interface AudioEngineHostPort {
 	setDuration(value: number): void;
 	setError(value: string | null): void;
 	setLoadedAudio(value: Blob): void;
+	resetAudioWorkers(): void;
 	setTracks?(tracks: AudioTrackSnapshot[]): void;
 }

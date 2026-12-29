@@ -110,6 +110,7 @@
 			"defaultSteps": "Default processing steps",
 			"advanced": "Advanced options",
 			"closeFile": "Close current audio file",
+			"resetServices": "Reset audio services",
 			"addProcessor": "Add processor",
 			"noProcessors": "No processors available",
 			"loadAudio": "Load audio",

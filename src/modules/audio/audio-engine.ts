@@ -31,10 +31,12 @@ export class AudioEngineWrapper extends EventTarget {
 	private stretchAlgorithm: StretchAlgorithm;
 	private masterVolume = 0.5;
 	private readonly trackEngines = new Map<string, FFmpegAudioEngine>();
-	private readonly trackLoadIds = new Map<string, number>();
+	private readonly pendingTracks = new Map<string, FFmpegAudioEngine>();
 	private _mixer: AudioMixer | null = null;
 	private _mainGainNode: GainNode | null = null;
 	private pendingEngine: FFmpegAudioEngine | null = null;
+	private lastFile?: WeakRef<File>;
+	private resetToken?: symbol;
 	private _audioTrackMetadata: AudioTrackMetadata = {
 		titles: [],
 		artists: [],
@@ -345,7 +347,8 @@ export class AudioEngineWrapper extends EventTarget {
 	}
 
 	unregisterTrack(id: string): boolean {
-		this.trackLoadIds.delete(id);
+		this.pendingTracks.get(id)?.destroy();
+		this.pendingTracks.delete(id);
 		const existing = this.trackEngines.get(id);
 		if (existing) {
 			existing.destroy();
@@ -379,21 +382,19 @@ export class AudioEngineWrapper extends EventTarget {
 		if (!channel) {
 			throw new Error(`Audio track not found: ${id}`);
 		}
-		const loadId = (this.trackLoadIds.get(id) ?? 0) + 1;
-		this.trackLoadIds.set(id, loadId);
-
+		this.pendingTracks.get(id)?.destroy();
 		const next = this.createEngine(channel.gainNode);
+		this.pendingTracks.set(id, next);
 		try {
 			await next.loadFile(src);
-			if (
-				this.trackLoadIds.get(id) !== loadId ||
-				this.mixer.getTrack(id) !== channel
-			) {
+			if (this.pendingTracks.get(id) !== next) {
 				throw new Error("Track audio load superseded");
 			}
 		} catch (error) {
 			next.destroy();
 			throw error instanceof Error ? error : new Error(getErrorMessage(error));
+		} finally {
+			if (this.pendingTracks.get(id) === next) this.pendingTracks.delete(id);
 		}
 
 		const prev = this.trackEngines.get(id);
@@ -433,7 +434,47 @@ export class AudioEngineWrapper extends EventTarget {
 	//#endregion
 
 	//#region Load
+	async resetAudioServices(): Promise<void> {
+		const file = this.lastFile?.deref();
+		const tracks = this.getTracks();
+		const context = this._ctx;
+		this.closeMusic();
+		const token = Symbol();
+		this.resetToken = token;
+		for (const engine of this.pendingTracks.values()) engine.destroy();
+		this.pendingTracks.clear();
+		for (const engine of this.trackEngines.values()) engine.destroy();
+		this.trackEngines.clear();
+		this._mixer?.dispose();
+		this._mixer = null;
+		this._mainGainNode?.disconnect();
+		this._mainGainNode = null;
+		this.gainNode?.disconnect();
+		this.gainNode = null;
+		this._ctx = null;
+		this.host.setError(null);
+		this.host.resetAudioWorkers();
+
+		try {
+			const closing =
+				context && context.state !== "closed"
+					? context.close().catch((error) => {
+							audioEngineLogger.warn("AudioContext close failed", error);
+						})
+					: undefined;
+			// Keep plugin handles valid, without restoring their media.
+			for (const track of tracks) this.registerTrack(track);
+			await closing;
+			if (this.resetToken === token && file) await this.loadMusic(file);
+		} catch (error) {
+			if (this.resetToken === token) this.host.setError(getErrorMessage(error));
+		} finally {
+			if (this.resetToken === token) this.resetToken = undefined;
+		}
+	}
+
 	closeMusic(): void {
+		this.resetToken = undefined;
 		if (!this.engine && !this.pendingEngine) return;
 		this.pauseMusic();
 		this.stopTick();
@@ -456,6 +497,8 @@ export class AudioEngineWrapper extends EventTarget {
 		const next = this.createEngine(this.mainGain);
 		this.closeMusic();
 		this.pendingEngine = next;
+		// Allow retry during decoding without keeping a closed file alive.
+		this.lastFile = new WeakRef(src);
 		this.host.setEngineState("loading");
 		try {
 			await next.loadFile(src);

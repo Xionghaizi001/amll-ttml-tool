@@ -44,6 +44,7 @@ import {
 } from "$/modules/audio/states";
 import {
 	audioEngineStateAtom,
+	audioWorkerGenerationAtom,
 	audioPlayingAtom,
 	audioTracksAtom,
 	currentDurationAtom,
@@ -148,6 +149,7 @@ export const AudioControls: FC = memo(() => {
 	const [spectrogramVisible, setSpectrogramVisible] = useState(false);
 	const currentDuration = useAtomValue(currentDurationAtom);
 	const engineState = useAtomValue(audioEngineStateAtom);
+	const workerGeneration = useAtomValue(audioWorkerGenerationAtom);
 	const bpmView = useAtomValue(bpmSidebarViewAtom);
 	const bpmState = useAtomValue(bpmStateAtom);
 	const bpmScale = useAtomValue(bpmScaleAtom);
@@ -218,7 +220,7 @@ export const AudioControls: FC = memo(() => {
 				<AuditionKeyBinding />
 				<Flex direction="column">
 					<div style={{ display: spectrogramVisible ? "flex" : "none" }}>
-						<AudioSpectrogram />
+						<AudioSpectrogram key={workerGeneration} />
 					</div>
 					<Flex align="center" px="2" gapX="2">
 						<HoverCard.Root>
@@ -357,7 +359,7 @@ export const AudioControls: FC = memo(() => {
 							</IconButton>
 						</Tooltip>
 						<CurrentTimeDisplay />
-						<AudioSlider />
+						<AudioSlider key={workerGeneration} />
 						<Text
 							size="2"
 							style={{

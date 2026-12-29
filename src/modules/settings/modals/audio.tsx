@@ -10,6 +10,7 @@ import {
 	Star24Regular,
 	MusicNote124Regular,
 	Dismiss24Regular,
+	ArrowReset24Regular,
 } from "@fluentui/react-icons";
 import {
 	Flex,
@@ -23,6 +24,7 @@ import {
 import { AudioRouteEditor } from "./AudioRouteEditor";
 import { useAtom, useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
+import { flushSync } from "react-dom";
 import { resolveAudioProviderOptions } from "@amll-ttml-tool/plugin-sdk-js";
 import {
 	defaultAudioRouteAtom,
@@ -162,6 +164,22 @@ export function SettingsAudioTab({ openLibrary }: { openLibrary: () => void }) {
 						onClick={() => audioEngine.closeMusic()}
 					>
 						{t("settings.audio.closeFile", "关闭当前音频文件")}
+					</Button>
+				</SettingsRow>
+				<SettingsRow icon={<ArrowReset24Regular />}>
+					<Button
+						variant="ghost"
+						color="gray"
+						highContrast
+						style={{ justifyContent: "start", minHeight: 44 }}
+						onClick={() => {
+							// Terminate worker effects before the same file can reload.
+							flushSync(() => {
+								void audioEngine.resetAudioServices();
+							});
+						}}
+					>
+						{t("settings.audio.resetServices", "重置音频服务")}
 					</Button>
 				</SettingsRow>
 			</SettingsGroup>

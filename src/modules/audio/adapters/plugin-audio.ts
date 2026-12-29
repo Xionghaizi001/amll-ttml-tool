@@ -9,6 +9,7 @@ import type {
 import { audioEngine, type AudioTrackSnapshot } from "$/modules/audio/audio-engine";
 import {
 	audioEngineStateAtom,
+	audioWorkerGenerationAtom,
 	currentDurationAtom,
 	playbackRateAtom,
 	loadedAudioAtom,
@@ -57,6 +58,11 @@ export const registerHostAudioTrack = (
 	const id = created.id;
 	let disposed = false;
 	let loadedFile: File | null = null;
+	const reset = () => {
+		loadedFile = null;
+		unregisterSpectrogramOverlaysByTrack(id);
+	};
+	const unsubscribeReset = globalStore.sub(audioWorkerGenerationAtom, reset);
 	const assertLive = () => {
 		if (disposed) throw new Error(`Audio track is disposed: ${id}`);
 	};
@@ -78,10 +84,11 @@ export const registerHostAudioTrack = (
 		},
 		load: async (file: File) => {
 			assertLive();
+			const generation = globalStore.get(audioWorkerGenerationAtom);
 			await audioEngine.loadTrack(id, file);
-			if (!disposed) {
-				loadedFile = file;
-			}
+			if (disposed || generation !== globalStore.get(audioWorkerGenerationAtom))
+				return;
+			loadedFile = file;
 		},
 		generateSpectrogram: async (specOptions?: {
 			name?: string;
@@ -96,11 +103,13 @@ export const registerHostAudioTrack = (
 			if (!track) throw new Error(`Audio track not found: ${id}`);
 			const overlayName =
 				specOptions?.name !== undefined ? specOptions.name : track.name;
+			const generation = globalStore.get(audioWorkerGenerationAtom);
 			const decoded = await decodeAudioFileToMonoPcm(
 				targetFile,
 				audioEngine.ctx,
 			);
 			assertLive();
+			if (generation !== globalStore.get(audioWorkerGenerationAtom)) return;
 			registerSpectrogramOverlay({
 				id: `track:${id}`,
 				trackId: id,
@@ -114,8 +123,8 @@ export const registerHostAudioTrack = (
 		dispose: () => {
 			if (disposed) return;
 			disposed = true;
-			loadedFile = null;
-			unregisterSpectrogramOverlaysByTrack(id);
+			unsubscribeReset();
+			reset();
 			audioEngine.unregisterTrack(id);
 		},
 	};

@@ -110,6 +110,7 @@
 			"defaultSteps": "默认处理步骤",
 			"advanced": "高级选项",
 			"closeFile": "关闭当前音频文件",
+			"resetServices": "重置音频服务",
 			"addProcessor": "添加处理器",
 			"noProcessors": "暂无可用处理器",
 			"loadAudio": "加载音频",

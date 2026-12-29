@@ -253,7 +253,8 @@ function AudioFetchPanel({
 			typeof args.value !== "string"
 		)
 			return;
-		setPlatformInputs((all) => ({ ...all, [args.platformKey]: args.value }));
+		const { platformKey, value } = args;
+		setPlatformInputs((all) => ({ ...all, [platformKey]: value }));
 	});
 	const libraryMatch = (() => {
 		if (!libraryQuery.trim()) return null;

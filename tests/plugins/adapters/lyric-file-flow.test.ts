@@ -160,12 +160,14 @@ describe("LyricFileFlow", () => {
 			handle.dispose();
 		}
 	});
-	it("merges decoded tags and releases audio on replacement and manual close", async () => {
+	it("merges decoded tags, releases audio and reloads only the main file on reset", async () => {
+		const closeContext = vi.fn(async () => {});
 		vi.doMock("$/platform/audio/BrowserAudioRuntime", () => ({
 			browserAudioRuntime: {
 				audioEngineAssets: {},
 				createAudioContext: () => ({
-					createGain: () => ({ gain: {}, connect: vi.fn() }),
+					close: closeContext,
+					createGain: () => ({ gain: {}, connect: vi.fn(), disconnect: vi.fn() }),
 					destination: { maxChannelCount: 2 },
 					sampleRate: 48000,
 				}),
@@ -235,6 +237,32 @@ describe("LyricFileFlow", () => {
 			expect(globalStore.get(loadedAudioAtom).size).toBe(0);
 			expect(audioEngine.audioTrackMetadata.titles).toEqual([]);
 			expect(audioEngine.musicDuration).toBe(0);
+
+			const oldContext = audioEngine.ctx;
+			await audioEngine.resetAudioServices();
+			expect(closeContext).toHaveBeenCalledOnce();
+			expect(audioEngine.ctx).not.toBe(oldContext);
+			expect(globalStore.get(loadedAudioAtom)).toBe(loaded);
+			audioEngine.registerTrack({ id: "extra", name: "Extra", owner: "test" });
+			await audioEngine.loadTrack("extra", new File(["track"], "extra.mp3"));
+			await audioEngine.resetAudioServices();
+			expect(terminate).toHaveBeenCalledTimes(5);
+			expect(audioEngine.getTracks()).toMatchObject([{ id: "extra", loaded: false }]);
+			expect(globalStore.get(loadedAudioAtom)).toBe(loaded);
+			expect(audioEngine.musicLoaded).toBe(true);
+			expect(audioEngine.musicPlaying).toBe(false);
+			audioEngine.unregisterTrack("extra");
+			const pending = new File(["pending"], "pending.mp3");
+			const interrupted = expect(audioEngine.loadMusic(pending)).rejects.toThrow();
+			await audioEngine.resetAudioServices();
+			await interrupted;
+			expect(globalStore.get(loadedAudioAtom)).toBe(pending);
+
+			const resetting = audioEngine.resetAudioServices();
+			const newer = new File(["newer"], "newer.mp3");
+			await Promise.all([resetting, audioEngine.loadMusic(newer)]);
+			expect(globalStore.get(loadedAudioAtom)).toBe(newer);
+			audioEngine.closeMusic();
 		} finally {
 			handle.dispose();
 			globalStore.set(loadedAudioAtom, previous);

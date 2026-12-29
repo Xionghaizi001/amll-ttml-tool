@@ -4,12 +4,17 @@ import {
 	audioErrorAtom,
 	audioPlayingAtom,
 	audioTracksAtom,
+	audioWorkerGenerationAtom,
+	pcmDataReadyAtom,
+	bpmTapModeAtom,
+	totalTapCountAtom,
 	currentDurationAtom,
 	isAuditioningAtom,
 	loadedAudioAtom,
 	stretchAlgorithmAtom,
 } from "$/modules/audio/states";
 import { globalStore } from "$/states/store";
+import { latencyTestDialogAtom } from "$/states/dialogs";
 
 export const jotaiAudioEngineHost: AudioEngineHostPort = {
 	getStretchAlgorithm: () => globalStore.get(stretchAlgorithmAtom),
@@ -25,5 +30,12 @@ export const jotaiAudioEngineHost: AudioEngineHostPort = {
 	setDuration: (value) => globalStore.set(currentDurationAtom, value),
 	setError: (value) => globalStore.set(audioErrorAtom, value),
 	setLoadedAudio: (value) => globalStore.set(loadedAudioAtom, value),
+	resetAudioWorkers() {
+		globalStore.set(latencyTestDialogAtom, false);
+		globalStore.set(bpmTapModeAtom, "off");
+		globalStore.set(totalTapCountAtom, 0);
+		globalStore.set(pcmDataReadyAtom, false);
+		globalStore.set(audioWorkerGenerationAtom, (value) => value + 1);
+	},
 	setTracks: (tracks) => globalStore.set(audioTracksAtom, tracks),
 };
