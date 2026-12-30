@@ -198,7 +198,7 @@ export const pluginInstallationService = new PluginInstallationService({
 			pending: false,
 			disabled: state?.disabled,
 			consented: trustedJsPluginService.isLoaded(id) ? true : undefined,
-			consentKey: trustedJsPluginService.isLoaded(id) ? `dev:${id}` : undefined,
+			consentKey: trustedJsPluginService.getEntry(id)?.consentKey,
 		};
 	},
 	pinned: (id) => {

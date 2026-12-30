@@ -64,6 +64,14 @@ export const TrustedJsConsentDialog = () => {
 							{t("plugins.trustedConsent.notifications", "请求权限：通知")}
 						</Text>
 					)}
+					{request.capabilities?.includes("models.inference") && (
+						<Text size="2">
+							{t(
+								"plugins.trustedConsent.modelInference",
+								"请求权限：在桌面端查看本地模型列表、请求你导入模型并运行推理。推理会占用处理器、内存或显存。",
+							)}
+						</Text>
+					)}
 					{request.networkDomains && request.networkDomains.length > 0 && (
 						<Text size="2">
 							{t("pluginStore.networkDomains", "请求访问域名：{domains}", {

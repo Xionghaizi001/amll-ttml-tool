@@ -18,6 +18,8 @@ export type CoreCapability =
 	| "storage.kv"
 	/** Local file access scoped to the user's selection and the current session. */
 	| "files.local"
+	/** List local models, request imports and run inference on desktop. */
+	| "models.inference"
 	/**
 	 * Outbound HTTP through the host network port. Subject to the host's
 	 * offline master switch; this host endpoint does not attach credentials.

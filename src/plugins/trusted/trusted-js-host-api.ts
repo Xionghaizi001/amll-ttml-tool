@@ -2,6 +2,8 @@ import { cancelledAudioFetch, emitPluginDownloadProgress, fetchAudio, finishAudi
 import { globalStore } from "$/states/store";
 import { planAudioRoute, processAudioFile, processProviderAudioAtom, defaultAudioRouteAtom, registerAudioProcessor } from "./audio-processors";
 import { registerAudioProvider } from "./audio-providers";
+import type { ModelRuntimePort } from "$/kernel/platform/models";
+import { createTrustedJsModels } from "./trusted-js-models";
 import type {
 	Capability,
 	EnablementContext,
@@ -160,6 +162,7 @@ export interface TrustedJsHostPorts {
 	subscribeNotificationSources(listener: () => void): () => void;
 	/** The `amll-extensions/plugin-kv` namespace store, keyed by plugin id. */
 	kv: TrustedJsKvPort;
+	models: ModelRuntimePort;
 	files: TrustedJsFilePort;
 	network: TrustedJsNetworkPort;
 	createGithub(signal: AbortSignal): TrustedJsHostV0["github"];
@@ -810,6 +813,7 @@ export const createTrustedJsHost = (
 				keys: async () => Object.keys(await ports.kv.read(pluginId)).sort(),
 			},
 		},
+		models: createTrustedJsModels(ports.models, capabilities.includes("models.inference"), lifecycle.signal),
 		files: createTrustedJsFiles(ports.files, {
 			pluginId,
 			allowed: capabilities.includes("files.local"),

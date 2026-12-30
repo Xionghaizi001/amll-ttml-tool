@@ -1,54 +1,30 @@
-import type { ModelResult } from "./errors";
 import type {
+	EmbeddingSessionOptions,
 	EmbedRequest,
 	EmbedResult,
+	ModelImportPromptOptions,
+	ModelListFilter,
+	ModelRecord,
+	ModelRuntimeInfo,
 	NamedTensor,
+	TensorSessionOptions,
+	TensorSpec,
 	TextGenerateChunk,
 	TextGenerateRequest,
 	TextGenerateResult,
+	TextSessionOptions,
 	TokenizeOptions,
 	TokenizeResult,
-} from "./inference";
-import type {
-	ExecutionProvider,
-	ModelCapability,
-	ModelFormat,
-	ModelImportMode,
-	ModelRecord,
-	ModelRuntimeInfo,
-	TensorSpec,
-} from "./metadata";
+} from "@amll-ttml-tool/plugin-api";
+import type { ModelResult } from "./errors";
 
-export interface ModelListFilter {
-	readonly format?: ModelFormat;
-	readonly capability?: ModelCapability;
-	readonly tag?: string;
-}
-
-export interface ModelImportPromptOptions {
-	readonly kind?: "file" | "directory";
-	readonly importMode?: ModelImportMode;
-	readonly suggestedName?: string;
-	readonly suggestedTags?: readonly string[];
-}
-
-export interface TensorSessionOptions {
-	readonly provider?: ExecutionProvider;
-	readonly intraThreads?: number;
-	readonly interThreads?: number;
-}
-
-export interface TextSessionOptions {
-	readonly provider?: ExecutionProvider;
-	readonly contextLength?: number;
-	readonly gpuLayers?: number;
-	readonly threads?: number;
-}
-
-export interface EmbeddingSessionOptions {
-	readonly provider?: ExecutionProvider;
-	readonly threads?: number;
-}
+export type {
+	EmbeddingSessionOptions,
+	ModelImportPromptOptions,
+	ModelListFilter,
+	TensorSessionOptions,
+	TextSessionOptions,
+} from "@amll-ttml-tool/plugin-api";
 
 export interface HostTensorSession {
 	readonly sessionId: string;

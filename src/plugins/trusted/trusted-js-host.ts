@@ -1,3 +1,4 @@
+import { modelRuntime } from "$/platform/models";
 import { commandRegistry } from "$/modules/keyboard/registry";
 import { createGithubAuth } from "$/plugins/adapters/github-auth";
 import { registerRomanizationPredictor } from "$/plugins/adapters/romanization";
@@ -72,6 +73,7 @@ import { checkDependencyActivation, checkDependencyGraph, getCommandDependency, 
  * Modes go through the same entry as core.modes.
  */
 const trustedJsHostPorts: TrustedJsHostPorts = {
+	models: modelRuntime,
 	documents: pluginDocumentGateway,
  segmentation: pluginSegmentation,
 	registerRomanizationPredictor,

@@ -33,6 +33,40 @@ const fixture = (): PluginDocumentV0 => ({
 });
 
 describe("MockTrustedJsHost", () => {
+	it("releases scripted sessions, including opens that finish after disposal", async () => {
+		const dispose = vi.fn(async () => {});
+		const host = new MockTrustedJsHost({
+			pluginId: "p",
+			capabilities: ["models.inference"],
+			models: {
+				openEmbeddingSession: async (modelId) => ({
+					ok: true,
+					value: {
+						modelId,
+						sessionId: modelId,
+						dimensions: 1,
+						embed: async () => ({
+							ok: true,
+							value: { dimensions: 1, vectors: [Float32Array.of(1)] },
+						}),
+						dispose,
+					},
+				}),
+			},
+		});
+		const first = await host.models.openEmbeddingSession("first");
+		if (!first.ok) throw new Error(first.error.message);
+		await first.value.dispose();
+		await host.models.openEmbeddingSession("second");
+		const pending = host.models.openEmbeddingSession("third");
+		host.dispose();
+		await expect(pending).resolves.toMatchObject({
+			ok: false,
+			error: { code: "cancelled" },
+		});
+		expect(dispose).toHaveBeenCalledTimes(3);
+	});
+
 	it("scripts selected file access and invalidates handles when a document is replaced", async () => {
 		const host = new MockTrustedJsHost({
 			pluginId: "p",

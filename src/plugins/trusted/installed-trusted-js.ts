@@ -35,6 +35,13 @@ export const digestTrustedJsPackage = async (
 		.join("");
 };
 
+// Hot reload may reuse consent for code edits, but not changed permissions.
+const consentKeyFor = (record: StoredTrustedJsRecord) => {
+	if (record.source !== "dev") return record.sha256;
+	const capabilities = [...new Set(record.manifest.capabilities)].sort();
+	return `dev:${record.id}:${capabilities.join(",")}`;
+};
+
 export class InstalledTrustedJsService<THost> {
 	private readonly records = new Map<string, StoredTrustedJsRecord>();
 	private readonly listeners = new Set<() => void>();
@@ -70,7 +77,7 @@ export class InstalledTrustedJsService<THost> {
 			entry: "installed",
 			firstParty: false,
 			moduleBlob: record.code,
-			consentKey: record.source === "dev" ? `dev:${record.id}` : record.sha256,
+			consentKey: consentKeyFor(record),
 			development: record.source === "dev",
 			providerName: record.store?.providerName,
 		};
@@ -158,7 +165,7 @@ export class InstalledTrustedJsService<THost> {
 			entry: "installed",
 			firstParty: false,
 			moduleBlob: record.code,
-			consentKey: record.source === "dev" ? `dev:${record.id}` : record.sha256,
+			consentKey: consentKeyFor(record),
 			development: record.source === "dev",
 			providerName: record.store?.providerName,
 			beforeImport: async () => {

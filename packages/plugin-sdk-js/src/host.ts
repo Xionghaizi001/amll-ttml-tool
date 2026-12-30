@@ -1,3 +1,4 @@
+import type { TrustedJsModelsV0 } from "./models";
 import type {
 	ApplyEditResult,
 	DocumentOpV0,
@@ -937,6 +938,7 @@ export interface TrustedJsEditorV0 {
  * suite, which is the freeze gate for this tier.
  */
 export interface TrustedJsHostV0 {
+	models: TrustedJsModelsV0;
 	segmentation: TrustedJsSegmentationV0;
 	romanization: TrustedJsRomanizationV0;
 	editor: TrustedJsEditorV0;

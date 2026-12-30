@@ -389,6 +389,20 @@ describe("installed trusted-js lifecycle", () => {
 		expect(f.clearKv).not.toHaveBeenCalled();
 	});
 
+	it("requests consent again when a hot reload adds model inference", async () => {
+		const f = fixture();
+		f.importModule.mockResolvedValue({ activate: () => f.cleanup });
+		const base = pkg();
+		expect((await f.installed.install(base, "dev")).ok).toBe(true);
+		const capabilities = ["models.inference"];
+		const updated = { ...base, manifest: { ...base.manifest, capabilities } };
+		expect((await f.installed.install(updated, "dev")).ok).toBe(true);
+		expect(f.consent).toHaveBeenCalledTimes(2);
+		expect(f.consent).toHaveBeenLastCalledWith(
+			expect.objectContaining({ capabilities }),
+		);
+	});
+
 	it("hot reload preserves release state, reuses session consent and rolls back failed code", async () => {
 		const f = fixture();
 		f.importModule.mockImplementation(async () => ({

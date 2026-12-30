@@ -3,6 +3,7 @@ export * from "./document-ops";
 export * from "./enablement";
 export * from "./file-extensions";
 export * from "./manifest";
+export type * from "./models";
 export * from "./network";
 export * from "./overrides";
 export * from "./parsers";

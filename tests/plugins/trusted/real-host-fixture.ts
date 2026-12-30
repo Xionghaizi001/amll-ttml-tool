@@ -1,3 +1,4 @@
+import { unsupportedModelRuntime } from "$/platform/models/UnsupportedModelRuntime";
 import type {
 	FormResultV0,
 	Capability,
@@ -117,6 +118,7 @@ export const createRealTrustedHost = (options: RealTrustedHostOptions) => {
 	let seedSequence = 0;
 	const media = new MockTrustedJsHost({ pluginId: options.pluginId });
 	const ports: TrustedJsHostPorts = {
+		models: unsupportedModelRuntime,
 		documents: gateway,
 		executeCommand: (id, args) => commands.execute(id, args),
 		createGithub: () => ({

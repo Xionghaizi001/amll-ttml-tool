@@ -50,6 +50,8 @@ export interface MockTrustedJsHostOptions {
 	audioQuality?: import("../host").TrustedJsAudioQualityV0;
 	audioProviderOptions?: Record<string, Record<string, boolean | string>>;
 	segmentation?: TrustedJsHostV0["segmentation"];
+	/** Scripted local inference. Unscripted operations behave like the web host. */
+	models?: Partial<TrustedJsHostV0["models"]>;
 	github?: TrustedJsHostV0["github"];
 	pluginId: string;
 	capabilities?: readonly Capability[];
@@ -775,6 +777,95 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 		},
 	};
 
+	private readonly modelDisposers = new Set<() => Promise<void>>();
+
+	private async modelCall<T>(
+		call: () => Promise<HostResult<T>> | undefined,
+		onSuccess?: (value: T) => T,
+	): Promise<HostResult<T>> {
+		const cancelled = (): HostResult<never> => ({
+			ok: false,
+			error: {
+				code: "cancelled",
+				message: "Local model: cancelled",
+				data: { modelCode: "cancelled" },
+			},
+		});
+		if (this.disposed) return cancelled();
+		if (!this.options.capabilities?.includes("models.inference"))
+			return {
+				ok: false,
+				error: {
+					code: "permission-denied",
+					message: "models.inference required",
+				},
+			};
+		const result = await call();
+		if (!result)
+			return {
+				ok: false,
+				error: {
+					code: "permission-denied",
+					message: "Local model: unsupported-platform",
+					data: { modelCode: "unsupported-platform" },
+				},
+			};
+		if (result.ok && onSuccess) {
+			const value = onSuccess(result.value);
+			return this.disposed ? cancelled() : { ok: true, value };
+		}
+		return this.disposed ? cancelled() : result;
+	}
+
+	private openModel<T extends { dispose(): Promise<void> }>(
+		open: () => Promise<HostResult<T>> | undefined,
+	): Promise<HostResult<T>> {
+		return this.modelCall(open, (session) => {
+			const dispose = async () => {
+				if (this.modelDisposers.delete(dispose)) await session.dispose();
+			};
+			this.modelDisposers.add(dispose);
+			if (this.disposed) this.releaseModelSessions();
+			return { ...session, dispose };
+		});
+	}
+
+	private releaseModelSessions(): void {
+		for (const dispose of this.modelDisposers) {
+			void dispose().catch(() => console.warn("Failed to release mock model session"));
+		}
+	}
+
+	readonly models: TrustedJsHostV0["models"] = {
+		getRuntimeInfo: () =>
+			this.modelCall(
+				async () =>
+					this.options.models?.getRuntimeInfo?.() ?? {
+						ok: true as const,
+						value: {
+							available: false,
+							supportedFormats: [],
+							supportedCapabilities: [],
+							providers: [],
+							defaultProvider: "auto" as const,
+						},
+					},
+			),
+		list: (filter) => this.modelCall(() => this.options.models?.list?.(filter)),
+		promptImport: (options) =>
+			this.modelCall(() => this.options.models?.promptImport?.(options)),
+		openTensorSession: (id, options) =>
+			this.openModel(() =>
+				this.options.models?.openTensorSession?.(id, options),
+			),
+		openTextSession: (id, options) =>
+			this.openModel(() => this.options.models?.openTextSession?.(id, options)),
+		openEmbeddingSession: (id, options) =>
+			this.openModel(() =>
+				this.options.models?.openEmbeddingSession?.(id, options),
+			),
+	};
+
 	readonly files: TrustedJsHostV0["files"] = {
 		open: async (request = {}) => {
 			if (this.disposed) throw new Error("Plugin host is disposed");
@@ -1097,6 +1188,7 @@ export class MockTrustedJsHost implements TrustedJsHostV0 {
 	dispose(): void {
 		this.notificationHandler = undefined;
 		this.disposed = true;
+		this.releaseModelSessions();
 		this.currentFile = undefined;
 		this.commandRegistry.clear();
 		this.menuRegistry.clear();

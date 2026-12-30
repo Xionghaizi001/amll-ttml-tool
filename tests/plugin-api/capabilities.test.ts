@@ -24,6 +24,13 @@ describe("negotiateCapabilities", () => {
 		expect(result.rejected).toEqual(["lyrics.*"]);
 	});
 
+	it("grants only the declared model inference capability", () => {
+		expect(negotiateCapabilities(["models.inference", "models.*"])).toEqual({
+			granted: ["models.inference"],
+			rejected: ["models.*"],
+		});
+	});
+
 	it("deduplicates requested capabilities", () => {
 		const result = negotiateCapabilities(["ui.form", "ui.form"]);
 		expect(result.granted).toEqual(["ui.form"]);
