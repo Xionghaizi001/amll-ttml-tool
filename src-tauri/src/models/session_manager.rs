@@ -882,6 +882,19 @@ impl ModelSessionManager {
         Ok(self.evict_idle_locked(&mut inner, Instant::now()))
     }
 
+    /// Counts resident sessions across owners for the host settings page.
+    ///
+    /// # Errors
+    /// Returns `ModelError` if manager state lock is poisoned.
+    pub fn resident_counts(&self) -> Result<HashMap<String, usize>, ModelError> {
+        let inner = self.lock_inner()?;
+        let mut counts = HashMap::new();
+        for session in inner.sessions.values() {
+            *counts.entry(session.model_id.clone()).or_default() += 1;
+        }
+        Ok(counts)
+    }
+
     /// Lists currently resident sessions (never exposing filesystem paths).
     ///
     /// # Errors

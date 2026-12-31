@@ -179,6 +179,8 @@ pub fn run() {
             models::commands::models_close_session,
             models::commands::models_release_owner_sessions,
             models::commands::models_list_sessions,
+            models::commands::models_resident_counts,
+            models::commands::models_unload_model,
             models::commands::models_tokenize,
             models::commands::models_detokenize,
             models::commands::models_open_text_session,

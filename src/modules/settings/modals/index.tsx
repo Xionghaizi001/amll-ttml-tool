@@ -1,5 +1,6 @@
 import {
 	Alert24Regular,
+	Cube24Regular,
 	Speaker224Regular,
 	Info24Regular,
 	Keyboard24Regular,
@@ -20,6 +21,8 @@ import {
 import { PluginManager } from "$/modules/plugin-store/PluginStoreDialog";
 import { SettingsAboutTab } from "./about";
 import { SettingsAudioTab } from "./audio";
+import { isModelDesktop } from "$/platform/models";
+import { LocalModels } from "./local-models";
 import { LocalLibrary } from "./local-library";
 import { SettingsCommonTab } from "./common";
 import { useSettingsViews } from "$/plugins/ui/settings-views";
@@ -82,6 +85,15 @@ export const SettingsDialog = memo(() => {
 				icon: PaintBrush24Regular,
 				label: t("settingsDialog.tab.appearance", "个性化"),
 			},
+			...(isModelDesktop
+				? [
+						{
+							value: "aiServices",
+							icon: Cube24Regular,
+							label: t("settingsDialog.tab.aiServices", "AI服务"),
+						},
+					]
+				: []),
 			...rootSettingsViews.map((view) => ({
 				value: view.id,
 				icon: Alert24Regular,
@@ -243,6 +255,9 @@ export const SettingsDialog = memo(() => {
 														}
 														onSubpageChange={onSubpageChange}
 													/>
+												)}
+												{activeTab === "aiServices" && isModelDesktop && (
+													<LocalModels />
 												)}
 												{activeTab === "about" && <SettingsAboutTab />}
 												{ActiveView && activeView && (

@@ -502,6 +502,32 @@ fn capacity_is_reserved_during_load_and_until_cancelled_worker_exits() {
 mod idle_tests;
 
 #[test]
+fn resident_counts_aggregate_owners_and_unload_only_the_selected_model() {
+    let manager = ModelSessionManager::new(
+        vec![Arc::new(StubBackend::default())],
+        SessionBudget::default(),
+    );
+    let a = manager.create_owner().unwrap();
+    let b = manager.create_owner().unwrap();
+    for (owner, model) in [(&a, "shared"), (&b, "shared"), (&a, "other")] {
+        manager
+            .open_tensor_session_blocking(
+                &manager.begin_open(owner, model).unwrap(),
+                ModelFormat::Onnx,
+                &dummy_files(),
+                &TensorSessionOptions::default(),
+            )
+            .unwrap();
+    }
+    let counts = || serde_json::to_value(manager.resident_counts().unwrap()).unwrap();
+    assert_eq!(counts(), serde_json::json!({"shared": 2, "other": 1}));
+    assert_eq!(manager.release_model_sessions("shared").unwrap(), 2);
+    assert_eq!(manager.release_model_sessions("shared").unwrap(), 0);
+    assert_eq!(counts(), serde_json::json!({"other": 1}));
+    assert!(manager.begin_open(&b, "shared").is_ok());
+}
+
+#[test]
 fn pending_opens_cannot_outlive_owner_model_or_page() {
     let manager = ModelSessionManager::new(
         vec![Arc::new(StubBackend::default())],

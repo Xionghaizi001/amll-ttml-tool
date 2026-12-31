@@ -323,3 +323,40 @@ fn registry_rejects_invalid_ids_and_managed_paths_and_rechecks_before_removal() 
     assert!(moved.join("model.onnx").exists());
     assert!(source.exists());
 }
+
+#[test]
+fn onnx_signatures_survive_import_relink_and_legacy_registry_reload() {
+    use super::metadata::TensorDType;
+
+    let app = tempfile::tempdir().unwrap();
+    let src = tempfile::tempdir().unwrap();
+    let path = src.path().join("model.onnx");
+    let mut registry = ModelRegistry::load_or_init(app.path().to_owned()).unwrap();
+
+    // A truncated length is not a reason to reject an otherwise registrable file.
+    fs::write(&path, [0x3a, 0xff, 0xff]).unwrap();
+    let legacy = registry.import_path(&path, ModelImportMode::Reference, None, None).unwrap();
+    assert!(legacy.onnx.unwrap().inputs.is_empty());
+
+    // GraphProto with a skipped initializer, x: f32[NN,3] and y: i64[3].
+    let mut bytes = vec![0x3a, 0xab, 0x08, 0x2a, 0x80, 0x08];
+    bytes.resize(1030, 0);
+    bytes.extend_from_slice(&[
+        0x5a, 21, 10, 1, b'x', 18, 16, 10, 14, 8, 1, 18, 10,
+        10, 4, 18, 2, b'N', b'N', 10, 2, 8, 3,
+        0x62, 15, 10, 1, b'y', 18, 10, 10, 8, 8, 7, 18, 4, 10, 2, 8, 3,
+    ]);
+    fs::write(&path, bytes).unwrap();
+    let mut registry = ModelRegistry::load_or_init(app.path().to_owned()).unwrap();
+    let summary = registry.get(&legacy.model_id).unwrap().onnx.unwrap();
+    assert_eq!(summary.inputs[0].name, "x");
+    assert_eq!(summary.inputs[0].dtype, TensorDType::F32);
+    assert_eq!(summary.inputs[0].dims, [None, Some(3)]);
+    assert_eq!(summary.outputs[0].name, "y");
+    assert_eq!(summary.outputs[0].dtype, TensorDType::I64);
+    assert_eq!(summary.outputs[0].dims, [Some(3)]);
+    let file = registry.relink(&legacy.model_id, &path).unwrap();
+    let folder = registry.import_path(src.path(), ModelImportMode::Reference, None, None).unwrap();
+    assert_eq!(file.onnx, folder.onnx);
+    assert_eq!(folder.onnx.unwrap(), summary);
+}

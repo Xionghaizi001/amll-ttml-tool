@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -578,6 +579,27 @@ pub fn models_list_sessions(
     sessions_state: State<'_, ModelSessionManagerState>,
 ) -> Result<Vec<ActiveSessionSummary>, ModelError> {
     sessions_state.0.list_sessions(owner)
+}
+
+#[tauri::command]
+pub async fn models_resident_counts(
+    sessions_state: State<'_, ModelSessionManagerState>,
+) -> Result<HashMap<String, usize>, ModelError> {
+    let sessions = Arc::clone(&sessions_state.0);
+    spawn_blocking(move || sessions.resident_counts())
+        .await
+        .map_err(|error| map_join_error(&error))?
+}
+
+#[tauri::command]
+pub async fn models_unload_model(
+    sessions_state: State<'_, ModelSessionManagerState>,
+    model_id: String,
+) -> Result<usize, ModelError> {
+    let sessions = Arc::clone(&sessions_state.0);
+    spawn_blocking(move || sessions.release_model_sessions(&model_id))
+        .await
+        .map_err(|error| map_join_error(&error))?
 }
 
 #[tauri::command]

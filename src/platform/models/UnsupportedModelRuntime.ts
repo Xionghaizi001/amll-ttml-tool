@@ -22,6 +22,8 @@ export const unsupportedModelRuntime: ModelRuntimePort = {
 		};
 	},
 	listModels: unsupported,
+	getResidentCounts: unsupported,
+	unloadModel: unsupported,
 	getModel: unsupported,
 	promptImport: unsupported,
 	updateModelMeta: unsupported,

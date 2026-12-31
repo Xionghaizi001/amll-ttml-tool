@@ -14,6 +14,20 @@ import {
 	type TextGenerateChunk,
 	type TextGenerateResult,
 } from "$/kernel/platform/models";
+import { browserKeyValueStorage } from "$/platform/storage/BrowserKeyValueStorage";
+
+const accelerationKey = "models.hardwareAcceleration";
+
+export function getModelAcceleration(): boolean {
+	return browserKeyValueStorage.getItem(accelerationKey) !== "false";
+}
+
+export function setModelAcceleration(enabled: boolean): void {
+	const value = String(enabled);
+	browserKeyValueStorage.setItem(accelerationKey, value);
+	if (browserKeyValueStorage.getItem(accelerationKey) !== value)
+		throw new Error("Failed to save model hardware acceleration preference");
+}
 
 async function result<T>(operation: () => Promise<T>): Promise<ModelResult<T>> {
 	try {
@@ -222,8 +236,13 @@ function embeddingSession(
 
 export const tauriModelRuntime: ModelRuntimePort = {
 	createOwner: () => command("models_create_owner"),
-	getRuntimeInfo: () => invoke<ModelRuntimeInfo>("models_runtime_info"),
+	async getRuntimeInfo() {
+		const info = await invoke<ModelRuntimeInfo>("models_runtime_info");
+		return getModelAcceleration() ? info : { ...info, defaultProvider: "cpu" };
+	},
 	listModels: (filter) => command("models_list", { filter }),
+	getResidentCounts: () => command("models_resident_counts"),
+	unloadModel: (modelId) => command("models_unload_model", { modelId }),
 	getModel: (modelId) => command("models_get", { modelId }),
 	promptImport: ({ kind, importMode, suggestedName, suggestedTags } = {}) =>
 		command(kind === "directory" ? "models_import_dir" : "models_import_file", {
@@ -242,7 +261,9 @@ export const tauriModelRuntime: ModelRuntimePort = {
 				await invoke<TensorInfo>("models_open_tensor_session", {
 					owner,
 					modelId,
-					options,
+					options: getModelAcceleration()
+						? options
+						: { ...options, provider: "cpu" },
 				}),
 			),
 		),
@@ -253,7 +274,9 @@ export const tauriModelRuntime: ModelRuntimePort = {
 				await invoke<TextInfo>("models_open_text_session", {
 					owner,
 					modelId,
-					options,
+					options: getModelAcceleration()
+						? options
+						: { ...options, provider: "cpu", gpuLayers: 0 },
 				}),
 			),
 		),
@@ -264,7 +287,9 @@ export const tauriModelRuntime: ModelRuntimePort = {
 				await invoke<EmbeddingInfo>("models_open_embedding_session", {
 					owner,
 					modelId,
-					options,
+					options: getModelAcceleration()
+						? options
+						: { ...options, provider: "cpu" },
 				}),
 			),
 		),

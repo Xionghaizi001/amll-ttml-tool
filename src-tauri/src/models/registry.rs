@@ -15,6 +15,7 @@ use super::{
         read_asset_under_root, resolve_asset_under_root, write_json_atomic,
     },
     metadata::{ModelCapability, ModelFormat, ModelImportMode, ModelRecord, ModelStatus},
+    onnx_probe,
     probe::{ProbedModel, probe_model_path, select_tokenizer_asset},
 };
 
@@ -258,7 +259,7 @@ impl ModelRegistry {
             Vec::new()
         };
 
-        let registry = Self {
+        let mut registry = Self {
             base_dir,
             registry_path,
             entries,
@@ -272,6 +273,18 @@ impl ModelRegistry {
             }
             if entry.record.import_mode == ModelImportMode::Managed {
                 registry.validate_managed_entry(entry)?;
+            }
+        }
+        // Earlier registries stored empty signatures. Backfill once after validation,
+        // keeping list operations cheap and avoiding a write just for opening the app.
+        for entry in &mut registry.entries {
+            if let Some(summary) = &mut entry.record.onnx
+                && summary.inputs.is_empty()
+                && summary.outputs.is_empty()
+                && let Some((inputs, outputs)) = onnx_probe::signature(&entry.entry_path)
+            {
+                summary.inputs = inputs;
+                summary.outputs = outputs;
             }
         }
         Ok(registry)

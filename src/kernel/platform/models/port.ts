@@ -84,6 +84,9 @@ export interface ModelRuntimePort {
 	createOwner(): Promise<ModelResult<ModelSessionOwner>>;
 	getRuntimeInfo(): Promise<ModelRuntimeInfo>;
 	listModels(filter?: ModelListFilter): Promise<ModelResult<ModelRecord[]>>;
+	/** Host settings only. Counts include all owners, keyed by model ID. */
+	getResidentCounts(): Promise<ModelResult<Record<string, number>>>;
+	unloadModel(modelId: string): Promise<ModelResult<number>>;
 	getModel(modelId: string): Promise<ModelResult<ModelRecord>>;
 	promptImport(
 		options?: ModelImportPromptOptions,

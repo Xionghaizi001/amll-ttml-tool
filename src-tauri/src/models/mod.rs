@@ -12,6 +12,7 @@ pub mod idle;
 pub mod inference;
 pub mod llama_backend;
 pub mod metadata;
+mod onnx_probe;
 pub mod ort_backend;
 pub mod packet;
 pub mod probe;

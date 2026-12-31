@@ -10,6 +10,7 @@ use super::{
     },
     gguf_probe::probe_gguf_header,
     metadata::{GgufModelSummary, ModelCapability, ModelFormat, OnnxModelSummary},
+    onnx_probe,
 };
 
 const MAX_SCAN_DEPTH: usize = 4;
@@ -105,6 +106,7 @@ pub fn probe_model_file(path: &Path) -> Result<ProbedModel, ModelError> {
     match format {
         ModelFormat::Onnx => {
             let has_external_data = has_sibling_onnx_external_data(&canonical);
+            let (inputs, outputs) = onnx_probe::signature(&canonical).unwrap_or_default();
             Ok(ProbedModel {
                 default_name,
                 format,
@@ -115,8 +117,8 @@ pub fn probe_model_file(path: &Path) -> Result<ProbedModel, ModelError> {
                 total_bytes: meta.len(),
                 assets: Vec::new(),
                 onnx: Some(OnnxModelSummary {
-                    inputs: Vec::new(),
-                    outputs: Vec::new(),
+                    inputs,
+                    outputs,
                     has_external_data,
                     has_tokenizer: false,
                 }),
@@ -262,6 +264,7 @@ pub fn probe_model_dir(dir: &Path) -> Result<ProbedModel, ModelError> {
     let default_name = fallback_name(&canonical_root, true);
 
     if let Some(entry_path) = select_primary_weight(&mut scan.onnx_files, "model.onnx") {
+        let (inputs, outputs) = onnx_probe::signature(&entry_path).unwrap_or_default();
         let mut capabilities = vec![ModelCapability::Tensor];
         let has_tokenizer = select_tokenizer_asset(&scan.assets).is_some();
         if has_tokenizer {
@@ -278,8 +281,8 @@ pub fn probe_model_dir(dir: &Path) -> Result<ProbedModel, ModelError> {
             total_bytes: scan.total_bytes,
             assets: scan.assets,
             onnx: Some(OnnxModelSummary {
-                inputs: Vec::new(),
-                outputs: Vec::new(),
+                inputs,
+                outputs,
                 has_external_data: scan.has_external_data,
                 has_tokenizer,
             }),

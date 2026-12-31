@@ -30,13 +30,71 @@ beforeEach(() => {
 describe("model runtime", () => {
 	it("reports unsupported web operations without IPC", async () => {
 		isTauri.mockReturnValue(false);
-		const { modelRuntime } = await import("$/platform/models");
+		const { modelRuntime, isModelDesktop } = await import("$/platform/models");
+		expect(isModelDesktop).toBe(false);
 		expect((await modelRuntime.getRuntimeInfo()).available).toBe(false);
-		expect(await modelRuntime.listModels()).toMatchObject({
-			ok: false,
-			error: { code: "unsupported-platform" },
-		});
+		for (const operation of [
+			modelRuntime.listModels(),
+			modelRuntime.getResidentCounts(),
+			modelRuntime.unloadModel("model"),
+		]) {
+			expect(await operation).toMatchObject({
+				ok: false,
+				error: { code: "unsupported-platform" },
+			});
+		}
 		expect(invoke).not.toHaveBeenCalled();
+	});
+
+	it("reads aggregate residency and unloads only the selected model", async () => {
+		const { modelRuntime, isModelDesktop } = await import("$/platform/models");
+		expect(isModelDesktop).toBe(true);
+		invoke.mockResolvedValueOnce({ model: 2 }).mockResolvedValueOnce(2);
+		expect(await modelRuntime.getResidentCounts()).toEqual({
+			ok: true,
+			value: { model: 2 },
+		});
+		expect(await modelRuntime.unloadModel("model")).toEqual({
+			ok: true,
+			value: 2,
+		});
+		expect(invoke.mock.calls).toEqual([
+			["models_resident_counts", undefined],
+			["models_unload_model", { modelId: "model" }],
+		]);
+	});
+
+	it("persists CPU-only mode and overrides acceleration on every new session", async ({
+		onTestFinished,
+	}) => {
+		const settings = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: settings.get.bind(settings),
+			setItem: settings.set.bind(settings),
+		});
+		onTestFinished(() => vi.unstubAllGlobals());
+		const initial = await import("$/platform/models");
+		expect(initial.getModelAcceleration()).toBe(true);
+		initial.setModelAcceleration(false);
+		vi.resetModules();
+		const { modelRuntime, getModelAcceleration, setModelAcceleration } =
+			await import("$/platform/models");
+		expect(getModelAcceleration()).toBe(false);
+		invoke.mockResolvedValue(opened);
+		const options = { provider: "cuda", gpuLayers: 12, threads: 3 } as const;
+		await modelRuntime.openTensorSession(owner, "model");
+		await modelRuntime.openTextSession(owner, "model", options);
+		await modelRuntime.openEmbeddingSession(owner, "model", {
+			provider: "cuda",
+		});
+		setModelAcceleration(true);
+		await modelRuntime.openTextSession(owner, "model", options);
+		expect(invoke.mock.calls.map(([, args]) => args.options)).toEqual([
+			{ provider: "cpu" },
+			{ provider: "cpu", gpuLayers: 0, threads: 3 },
+			{ provider: "cpu" },
+			options,
+		]);
 	});
 
 	it("streams chunks and cancels only the active request for this owner", async () => {
